@@ -130,6 +130,8 @@ def _openai(c, system, msgs):
     headers = {"content-type": "application/json"}
     if c.get("api_key"):
         headers["authorization"] = f"Bearer {c['api_key']}"
+    if os.environ.get("EARL_GPU_BELEGUNG"):  # GPU-Disponent: Aufruf der eigenen Belegung zuordnen
+        headers["X-Disponent-Belegung"] = os.environ["EARL_GPU_BELEGUNG"]
     req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(), headers=headers,
                                  method="POST")
     try:
