@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBDriver</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">OBDriver</div>
+  <select id="vehicleSel" title="Fahrzeug"></select>
+  <div class="conn" id="connChip"><span class="dot"></span><span id="connText">getrennt</span></div>
+  <div class="spacer"></div>
+  <span class="rate" id="rateText"></span>
+  <button id="recBtn" class="rec" title="Aufnahme starten/stoppen (R)">● Aufnahme</button>
+  <button id="markBtn" title="Marker setzen, wenn ein Symptom auftritt (Leertaste)">⚑ Marker</button>
+  <button id="driveBtn" title="Fahrmodus: große Anzeigen (F)">Fahrmodus</button>
+  <button id="chatBtn" title="KI-Chat ein/aus (K)">KI-Chat</button>
+</header>
+
+<nav class="side" id="nav">
+  <a data-view="connect" class="active">Verbindung</a>
+  <a data-view="faults">Fehlerspeicher</a>
+  <a data-view="live">Live-Daten</a>
+  <a data-view="sessions">Aufnahmen</a>
+  <a data-view="vehicle">Fahrzeug</a>
+  <a data-view="settings">Einstellungen</a>
+  <a data-view="log">Protokoll</a>
+</nav>
+
+<main id="main">
+  <!-- Verbindung -->
+  <section data-view="connect" class="view active">
+    <h2>Verbindung</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Adapter</h3>
+        <label>Adapter
+          <select id="adapterSel">
+            <option value="kkl">KKL-Kabel (K-Line, VAG + OBD)</option>
+            <option value="elm327">ELM327 / OBDLink (nur OBD-II, auch CAN)</option>
+            <option value="sim">Simulator (ohne Auto testen)</option>
+          </select>
+        </label>
+        <label>Anschluss <span class="row"><select id="portSel"></select><button id="portRefresh" title="Neu suchen">↻</button></span></label>
+        <div id="portWarn" class="warnbox hidden"></div>
+        <label>Modus
+          <select id="modeSel">
+            <option value="vag">VAG-Steuergerät (KW1281/KWP2000)</option>
+            <option value="obd2">Generisches OBD-II / EOBD</option>
+          </select>
+        </label>
+        <label id="moduleRow">Steuergerät <select id="moduleSel"></select></label>
+        <details><summary>Erweitert</summary>
+          <label>Baudrate <select id="baudSel"><option value="">automatisch</option><option>10400</option><option>9600</option><option>4800</option><option>1200</option><option>38400</option><option>115200</option></select></label>
+          <label>Eigene Adresse (hex) <input id="addrInput" placeholder="z. B. 01"></label>
+        </details>
+        <div class="row gap">
+          <button id="connectBtn" class="primary">Verbinden</button>
+          <button id="disconnectBtn">Trennen</button>
+          <button id="autoscanBtn" title="Alle Steuergeräte des Fahrzeugprofils abfragen">Auto-Scan</button>
+        </div>
+        <p class="hint">Zündung an, Motor darf laufen. Die K-Line-Reizung dauert etwa 2–4 Sekunden pro Versuch.</p>
+      </div>
+      <div class="card">
+        <h3>Status</h3>
+        <dl class="kv" id="connInfo"><dt>Status</dt><dd>getrennt</dd></dl>
+        <div id="scanBox" class="hidden">
+          <h3>Auto-Scan</h3>
+          <div class="progress"><div id="scanBar"></div></div>
+          <table class="tbl" id="scanTbl"><thead><tr><th>Adr.</th><th>Steuergerät</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
+          <button id="scanCancel">Abbrechen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fehlerspeicher -->
+  <section data-view="faults" class="view">
+    <h2>Fehlerspeicher</h2>
+    <div class="row gap">
+      <button id="readFaultsBtn" class="primary">Auslesen</button>
+      <button id="clearFaultsBtn" class="danger">Löschen …</button>
+      <button id="askFaultsBtn">KI fragen</button>
+      <span class="hint" id="faultsModule"></span>
+    </div>
+    <div id="faultList" class="faults"></div>
+    <h3>Verlauf</h3>
+    <table class="tbl" id="scanHist"><thead><tr><th>Zeit</th><th>Steuergerät</th><th>Fehler</th><th>Hinweis</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <!-- Live -->
+  <section data-view="live" class="view">
+    <h2>Live-Daten</h2>
+    <div class="card">
+      <div class="row gap wrap">
+        <span>Vorlagen:</span><span id="presets" class="chips"></span>
+      </div>
+      <div class="row gap wrap" style="margin-top:8px">
+        <span id="itemLabel">Messwertblöcke:</span>
+        <span id="itemChips" class="chips"></span>
+        <input id="itemInput" placeholder="Nr. (z. B. 1 oder 0C)" size="14">
+        <button id="itemAdd">+</button>
+        <button id="liveStart" class="primary">Start</button>
+        <button id="liveStop">Stopp</button>
+      </div>
+      <div id="groupHints" class="hint"></div>
+    </div>
+    <div id="tiles" class="tiles"></div>
+    <div class="card">
+      <div class="row gap">
+        <strong>Verlauf</strong>
+        <select id="liveWindow"><option value="60">1 min</option><option value="300" selected>5 min</option><option value="900">15 min</option></select>
+        <span class="hint">Mausrad = Zoom, Ziehen = Verschieben, Doppelklick = zurück zu Live</span>
+      </div>
+      <canvas id="liveChart" class="chart"></canvas>
+    </div>
+  </section>
+
+  <!-- Aufnahmen -->
+  <section data-view="sessions" class="view">
+    <h2>Aufnahmen</h2>
+    <div class="split">
+      <div class="card list"><table class="tbl clickable" id="sessTbl"><thead><tr><th>Start</th><th>Titel</th><th>Dauer</th><th>⚑</th></tr></thead><tbody></tbody></table></div>
+      <div class="card" id="sessDetail"><p class="hint">Aufnahme links auswählen.</p></div>
+    </div>
+  </section>
+
+  <!-- Fahrzeug -->
+  <section data-view="vehicle" class="view">
+    <h2>Fahrzeug</h2>
+    <div class="card">
+      <div class="grid2 form" id="vehForm">
+        <label>Name <input data-k="name"></label>
+        <label>Marke <input data-k="make"></label>
+        <label>Modell <input data-k="model"></label>
+        <label>Baujahr <input data-k="year"></label>
+        <label>Motor <input data-k="engine"></label>
+        <label>Motorkennbuchstabe <input data-k="engine_code"></label>
+        <label>FIN <input data-k="vin"></label>
+        <label>Kilometerstand <input data-k="mileage"></label>
+      </div>
+      <label>Notizen / Symptome (geht in den KI-Kontext) <textarea data-k="notes" rows="5" id="vehNotes" placeholder="z. B. ruckelt kalt zwischen 2000-2500/min, seit Zündkerzenwechsel …"></textarea></label>
+      <label>Typische Schwachstellen (eine pro Zeile) <textarea id="vehWeak" rows="6"></textarea></label>
+      <div class="row gap">
+        <button id="vehSave" class="primary">Speichern</button>
+        <button id="vehNew">Neues Fahrzeug</button>
+        <button id="vehReset" title="Profilwerte (Steuergeräte, Messwertblöcke) auf Auslieferung zurücksetzen">Profil zurücksetzen</button>
+        <button id="vehDelete" class="danger">Löschen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Einstellungen -->
+  <section data-view="settings" class="view">
+    <h2>Einstellungen</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>KI</h3>
+        <label>Anbieter
+          <select id="aiProvider">
+            <option value="none">keiner (nur Export)</option>
+            <option value="anthropic">Claude (Anthropic API, Internet nötig)</option>
+            <option value="openai">Lokal / OpenAI-kompatibel (Ollama, LM Studio, …)</option>
+          </select>
+        </label>
+        <div id="aiAnthropic">
+          <label>API-Schlüssel <input id="anKey" type="password" placeholder="sk-ant-…"></label>
+          <label>Modell <input id="anModel" list="anModels"><datalist id="anModels"><option>claude-opus-5-6</option><option>claude-sonnet-5-6</option><option>claude-haiku-5-5</option></datalist></label>
+          <label>Denktiefe <select id="anEffort"><option>low</option><option>medium</option><option>high</option></select></label>
+          <p class="hint" id="anEnv"></p>
+        </div>
+        <div id="aiOpenai">
+          <label>Server-URL <input id="oaUrl" placeholder="http://heimrechner:11434/v1"></label>
+          <label>Modell <span class="row"><input id="oaModel" list="oaModels"><datalist id="oaModels"></datalist><button id="oaFetch" title="Modelle vom Server holen">↻</button></span></label>
+          <label>API-Schlüssel (optional) <input id="oaKey" type="password"></label>
+          <p class="hint">Ollama: <code>http://localhost:11434/v1</code>. Heimrechner über Tailscale: <code>http://&lt;tailscale-name&gt;:11434/v1</code>. Auf dem Heimrechner muss Ollama dafür mit <code>OLLAMA_HOST=0.0.0.0</code> laufen.</p>
+        </div>
+        <label>Kontextumfang <select id="aiDetail"><option value="kompakt">kompakt (kleine lokale Modelle)</option><option value="normal">normal</option><option value="ausführlich">ausführlich</option></select></label>
+        <label class="check"><input type="checkbox" id="aiMask"> FIN im KI-Kontext unkenntlich machen</label>
+        <div class="row gap"><button id="aiSave" class="primary">Speichern</button><button id="aiTest">Verbindung testen</button><span id="aiTestRes" class="hint"></span></div>
+      </div>
+      <div class="card">
+        <h3>Info</h3>
+        <dl class="kv" id="sysInfo"></dl>
+        <h3>Tastenkürzel</h3>
+        <dl class="kv"><dt>Leertaste</dt><dd>Marker setzen</dd><dt>R</dt><dd>Aufnahme starten/stoppen</dd><dt>F</dt><dd>Fahrmodus</dd><dt>K</dt><dd>KI-Chat</dd><dt>1–7</dt><dd>Ansicht wechseln</dd></dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- Log -->
+  <section data-view="log" class="view">
+    <h2>Protokoll <button id="logDl">Herunterladen</button> <button id="logRefresh">↻</button></h2>
+    <p class="hint">Rohdaten der Kommunikation (&gt; gesendet, &lt; empfangen). Hilfreich, wenn etwas mit dem echten Kabel nicht klappt.</p>
+    <pre id="logPre" class="log"></pre>
+  </section>
+</main>
+
+<aside id="chat" class="chat hidden">
+  <div class="chathead">
+    <strong>KI-Diagnose</strong>
+    <span class="spacer"></span>
+    <button id="chatExport" title="Chat als Markdown speichern">⤓</button>
+    <button id="chatClear" title="Chat leeren">✕</button>
+  </div>
+  <div class="ctx">
+    <span>Kontext:</span>
+    <label><input type="checkbox" id="ctxScans" checked> Fehlerspeicher</label>
+    <label><input type="checkbox" id="ctxLive" checked> Live-Werte</label>
+    <label title="Aufnahme in der Ansicht 'Aufnahmen' auswählen"><input type="checkbox" id="ctxSess"> Aufnahme <span id="ctxSessName"></span></label>
+    <a id="ctxShow" href="#" title="Kontext anzeigen, den die KI bekommt">ansehen</a>
+  </div>
+  <div class="quick">
+    <button data-q="Erstelle eine Diagnose auf Basis der vorliegenden Daten: Was ist auffällig, was sind die wahrscheinlichsten Ursachen, und was soll ich als Nächstes prüfen?">Diagnose</button>
+    <button data-q="Erkläre die aktuellen Messwerte verständlich: Was bedeuten sie, und welche sind auffällig?">Werte erklären</button>
+    <button data-q="Welche Messwertblöcke soll ich in welchem Betriebszustand aufnehmen, um das Problem einzugrenzen?">Was messen?</button>
+    <button data-q="Erstelle einen vollständigen Diagnosebericht (Markdown) mit Fahrzeug, Symptomen, Fehlerspeicher, Auffälligkeiten, Bewertung, priorisierten Empfehlungen und offenen Punkten." data-report="1">Bericht</button>
+  </div>
+  <div id="chatLog" class="chatlog"></div>
+  <form id="chatForm" class="chatform">
+    <textarea id="chatInput" rows="2" placeholder="Frage zu den Werten … (Enter = senden, Shift+Enter = neue Zeile)"></textarea>
+    <button type="submit" id="chatSend" class="primary">Senden</button>
+  </form>
+</aside>
+
+<div id="toast" class="toast hidden"></div>
+<dialog id="dlg"><form method="dialog"><div id="dlgBody"></div><menu><button value="cancel">Abbrechen</button><button value="ok" class="primary" id="dlgOk">OK</button></menu></form></dialog>
+
+<script src="/md.js"></script>
+<script src="/chart.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

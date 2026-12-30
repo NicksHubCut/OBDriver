@@ -165,6 +165,11 @@ class Handler(BaseHTTPRequestHandler):
         APP.config.update(self._json())
         self._send(200, APP.config.public())
 
+    def api_post_clientlog(self, p, qs):
+        b = self._json()
+        APP.engine.log(f"Browser-Fehler: {str(b.get('msg', ''))[:500]}")
+        self._send(200, {"ok": True})
+
     def api_get_log(self, p, qs):
         lines = list(APP.engine.logs)
         if qs.get("dl"):

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Diagnosebericht – OBDriver</title>
+<style>
+  :root { --text:#1b2027; --muted:#5d6773; --line:#d6dbe1; --warn:#c77a00; }
+  body { font: 13px/1.5 system-ui, sans-serif; color: var(--text); max-width: 900px; margin: 24px auto; padding: 0 20px; }
+  h1 { font-size: 22px; } h2 { font-size: 17px; border-bottom: 1px solid var(--line); padding-bottom: 3px; margin-top: 26px; }
+  h3 { font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 8px 0; }
+  th, td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+  code { font-size: 11.5px; }
+  .bar { position: sticky; top: 0; background: #fff; padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
+  button { font: inherit; padding: 6px 12px; cursor: pointer; }
+  img.chart { width: 100%; border: 1px solid var(--line); margin: 10px 0; }
+  canvas { width: 900px; height: 520px; position: absolute; left: -10000px; }
+  @media print { .bar { display: none; } body { margin: 0; max-width: none; } h2 { break-after: avoid; } table, img { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="bar"><button onclick="print()">Drucken / als PDF speichern</button><button onclick="dl()">Markdown herunterladen</button><span id="st"></span></div>
+<div id="out">Lade …</div>
+<canvas id="cv"></canvas>
+<script src="/md.js"></script>
+<script src="/chart.js"></script>
+<script>
+const qs = new URLSearchParams(location.search);
+let md = "";
+function dl() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+  a.download = "diagnosebericht.md"; a.click();
+}
+(async () => {
+  if (qs.get("local")) md = localStorage.getItem("printMd") || "";
+  else md = await (await fetch(`/api/report?detail=normal&session=${qs.get("session") || ""}&vehicle=${encodeURIComponent(qs.get("vehicle") || "")}&live=${qs.get("live") || 0}`)).text();
+  document.getElementById("out").innerHTML = MD.render(md);
+  const sid = qs.get("session");
+  if (!sid) return;
+  const s = await (await fetch("/api/sessions/" + sid)).json();
+  const chans = s.channels.slice(0, 8);
+  if (!chans.length) return;
+  const data = await (await fetch(`/api/sessions/${sid}/series?ch=${chans.map((c) => c.id).join(",")}&points=900`)).json();
+  const cv = document.getElementById("cv");
+  const ch = new StripChart(cv, {});
+  ch.setSeries(chans.map((c) => ({ name: c.name, unit: c.unit, data: data[c.id] || [] })));
+  ch.setMarkers(s.markers);
+  await new Promise((r) => setTimeout(r, 300));
+  ch._draw();
+  const img = document.createElement("img");
+  img.className = "chart"; img.src = cv.toDataURL("image/png");
+  const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.startsWith("Aufnahme"));
+  (h || document.getElementById("out")).after(img);
+})();
+</script>
+</body>
+</html>
