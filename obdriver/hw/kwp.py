@@ -129,8 +129,14 @@ class VagKWP:
                     break
             except ProtocolError:
                 continue
+        try:  # FIN, falls das Steuergerät sie kennt (nur lesen)
+            r = self.t.request([0x1A, 0x90])
+            vin = "".join(chr(c) for c in r[2:] if 48 <= c < 91)
+            self.vin = vin if len(vin) == 17 else ""
+        except ProtocolError:
+            self.vin = ""
         self.ident = ident
-        self.log(f"Ident: {ident}")
+        self.log(f"Ident: {ident}" + (f" · FIN {self.vin}" if self.vin else ""))
         return ident
 
     def read_faults(self):
@@ -152,6 +158,26 @@ class VagKWP:
     def read_group(self, group):
         r = self.t.request([0x21, group & 0xFF])
         return decode_triplets(r[2:])
+
+    # Grundeinstellung über startRoutineByLocalIdentifier – EXPERIMENTELL.
+    # Bytes nach dem offenen Projekt kw1281test (Mitschnitt): 31 B8 00 <grp> starten,
+    # 31 BA 00 <grp> lesen, 32 B8 00 <grp> beenden. Nicht an jedem Steuergerät geprüft.
+    def basic_setting(self, group):
+        g = group & 0xFF
+        if getattr(self, "_basic_group", None) != g:
+            self.t.request([0x31, 0xB8, 0x00, g])
+            self._basic_group = g
+        r = self.t.request([0x31, 0xBA, 0x00, g])
+        data = r[2:]
+        skip = len(data) % 3  # führende Bytes (z. B. 00 <grp>) vor den Tripeln überspringen
+        return decode_triplets(data[skip:])
+
+    def basic_setting_exit(self, group):
+        try:
+            self.t.request([0x32, 0xB8, 0x00, group & 0xFF])
+        except ProtocolError:
+            pass
+        self._basic_group = None
 
     def keepalive(self):
         if time.monotonic() - self.t.last > 1.5:

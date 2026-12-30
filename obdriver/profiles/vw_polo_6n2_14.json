@@ -4,7 +4,7 @@
   "make": "VW",
   "model": "Polo 6N2",
   "year": 2000,
-  "engine": "1.4 Benzin, Motorkennbuchstabe prüfen: AUD (8V, 44 kW, Magneti Marelli 4LV) oder AHW/AXP (16V, 55 kW)",
+  "engine": "1.4 Benzin, Motorkennbuchstabe prüfen: AUD (8V, 44 kW; Steuergerät Magneti Marelli 4LV oder Bosch ME7.5.10 – Ident prüfen) oder AHW/AXP (16V, 55 kW)",
   "engine_code": "",
   "fuel": "Benzin",
   "vin": "",
@@ -13,35 +13,153 @@
   "diag": "K-Line über KKL-Kabel, VAG KW1281. Generisches EOBD je nach Motorcode/Baudatum evtl. nicht vorhanden. Wegfahrsperre im Kombiinstrument (Adresse 17/25).",
   "default_mode": "vag",
   "modules": [
-    {"address": "01", "name": "Motorelektronik"},
-    {"address": "03", "name": "ABS"},
-    {"address": "08", "name": "Klimaanlage (falls verbaut)"},
-    {"address": "15", "name": "Airbag"},
-    {"address": "17", "name": "Schalttafeleinsatz (Kombiinstrument)"},
-    {"address": "25", "name": "Wegfahrsperre"},
-    {"address": "46", "name": "Komfortsystem (falls verbaut)"},
-    {"address": "56", "name": "Radio"}
+    {
+      "address": "01",
+      "name": "Motorelektronik"
+    },
+    {
+      "address": "03",
+      "name": "ABS"
+    },
+    {
+      "address": "08",
+      "name": "Klimaanlage (falls verbaut)"
+    },
+    {
+      "address": "15",
+      "name": "Airbag"
+    },
+    {
+      "address": "17",
+      "name": "Schalttafeleinsatz (Kombiinstrument)"
+    },
+    {
+      "address": "25",
+      "name": "Wegfahrsperre"
+    },
+    {
+      "address": "46",
+      "name": "Komfortsystem (falls verbaut)"
+    },
+    {
+      "address": "56",
+      "name": "Radio"
+    }
   ],
   "groups": {
     "01": {
-      "1": {"title": "Grundwerte (typisch)", "labels": ["Drehzahl", "Kühlmitteltemperatur", "Lambdaregelung", "Grundeinstellbedingungen"]},
-      "2": {"title": "Last / Einspritzung (typisch)", "labels": ["Drehzahl", "Motorlast", "Einspritzzeit", "Saugrohrdruck/Luftmasse"]},
-      "3": {"title": "Drosselklappe / Zündung (typisch)", "labels": ["Drehzahl", "Luftmasse", "Drosselklappenwinkel", "Zündwinkel"]},
-      "4": {"title": "Spannung / Temperaturen (typisch)", "labels": ["Drehzahl", "Bordspannung", "Kühlmitteltemperatur", "Ansauglufttemperatur"]},
-      "5": {"title": "Last / Geschwindigkeit (typisch)", "labels": ["Drehzahl", "Motorlast", "Geschwindigkeit", "Lastzustand"]},
-      "32": {"title": "Lambda-Adaption (typisch)", "labels": ["Adaption Leerlauf (add)", "Adaption Teillast (mul)"]},
-      "33": {"title": "Lambdasonde (typisch)", "labels": ["Lambdaregelung", "Sondenspannung vor Kat"]}
+      "1": {
+        "title": "Grundwerte (typisch)",
+        "labels": [
+          "Drehzahl",
+          "Kühlmitteltemperatur",
+          "Lambdaregelung",
+          "Grundeinstellbedingungen"
+        ]
+      },
+      "2": {
+        "title": "Last / Einspritzung (typisch)",
+        "labels": [
+          "Drehzahl",
+          "Motorlast",
+          "Einspritzzeit",
+          "Saugrohrdruck/Luftmasse"
+        ]
+      },
+      "3": {
+        "title": "Drosselklappe / Zündung (typisch)",
+        "labels": [
+          "Drehzahl",
+          "Luftmasse",
+          "Drosselklappenwinkel",
+          "Zündwinkel"
+        ]
+      },
+      "4": {
+        "title": "Spannung / Temperaturen (typisch)",
+        "labels": [
+          "Drehzahl",
+          "Bordspannung",
+          "Kühlmitteltemperatur",
+          "Ansauglufttemperatur"
+        ]
+      },
+      "5": {
+        "title": "Last / Geschwindigkeit (typisch)",
+        "labels": [
+          "Drehzahl",
+          "Motorlast",
+          "Geschwindigkeit",
+          "Lastzustand"
+        ]
+      },
+      "32": {
+        "title": "Lambda-Adaption (typisch)",
+        "labels": [
+          "Adaption Leerlauf (add)",
+          "Adaption Teillast (mul)"
+        ]
+      },
+      "33": {
+        "title": "Lambdasonde (typisch)",
+        "labels": [
+          "Lambdaregelung",
+          "Sondenspannung vor Kat"
+        ]
+      },
+      "98": {
+        "title": "Drosselklappen-Adaption Seilzug (typisch)",
+        "labels": [
+          "Drosselklappenwinkel",
+          "Spannung Drosselklappensteller",
+          "Betriebszustand",
+          "Adaptionsstatus"
+        ]
+      }
     },
     "17": {
-      "1": {"title": "Kombi Grundwerte", "labels": ["Geschwindigkeit", "Drehzahl", "Öldruckschalter", "Uhrzeit"]},
-      "2": {"title": "Tank / Außentemperatur", "labels": ["Geschwindigkeit", "Tankinhalt", "Tankgeber-Widerstand", "Außentemperatur"]},
-      "3": {"title": "Temperaturen / Ölstand", "labels": ["Kühlmitteltemperatur", "Ölstand", "Öltemperatur", "-"]}
+      "1": {
+        "title": "Kombi Grundwerte",
+        "labels": [
+          "Geschwindigkeit",
+          "Drehzahl",
+          "Öldruckschalter",
+          "Uhrzeit"
+        ]
+      },
+      "2": {
+        "title": "Tank / Außentemperatur",
+        "labels": [
+          "Geschwindigkeit",
+          "Tankinhalt",
+          "Tankgeber-Widerstand",
+          "Außentemperatur"
+        ]
+      },
+      "3": {
+        "title": "Temperaturen / Ölstand",
+        "labels": [
+          "Kühlmitteltemperatur",
+          "Ölstand",
+          "Öltemperatur",
+          "-"
+        ]
+      }
     }
   },
   "ranges": {
-    "Drehzahl@Leerlauf": [740, 900],
-    "Einspritzzeit@Leerlauf": [1.5, 4.0],
-    "Motorlast@Leerlauf": [12, 35]
+    "Drehzahl@Leerlauf": [
+      740,
+      900
+    ],
+    "Einspritzzeit@Leerlauf": [
+      1.5,
+      4.0
+    ],
+    "Motorlast@Leerlauf": [
+      12,
+      35
+    ]
   },
   "weak_points": [
     "Drosselklappensteuereinheit verschmutzt/verschlissen → Leerlaufschwankungen, Ausgehen; nach Reinigung Grundeinstellung nötig",
@@ -53,8 +171,79 @@
     "Masseverbindungen und Steckverbinder (Alter!)"
   ],
   "live_presets": [
-    {"name": "Leerlauf", "module": "01", "items": [1, 2, 4]},
-    {"name": "Lambda", "module": "01", "items": [1, 33, 32]},
-    {"name": "Kombi/Tankgeber", "module": "17", "items": [1, 2, 3]}
+    {
+      "name": "Leerlauf",
+      "module": "01",
+      "items": [
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "name": "Lambda",
+      "module": "01",
+      "items": [
+        1,
+        33,
+        32
+      ]
+    },
+    {
+      "name": "Kombi/Tankgeber",
+      "module": "17",
+      "items": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "name": "Drosselklappe anlernen (Seilzug) – Gruppe 098",
+      "module": "01",
+      "group": 98,
+      "max_s": 60,
+      "conditions": [
+        "Zündung an, Motor AUS, Gaspedal nicht berühren",
+        "Kein Fehler im Motorsteuergerät",
+        "Kühlmittel möglichst > 80 °C (Forenempfehlung für Seilzug-Motoren)",
+        "Bordspannung ≥ 11,5 V",
+        "Drosselklappe sauber, Stecker gesteckt, Gaszug nicht zu straff"
+      ],
+      "expect": "Feld 4 meldet 'ADP. läuft' → 'ADP. i.O.'",
+      "after": "Zündung 10 s aus, Motor starten; Leerlauf kann sich noch nachadaptieren"
+    },
+    {
+      "name": "Alternative (manche Marelli) – Gruppe 001",
+      "module": "01",
+      "group": 1,
+      "max_s": 60,
+      "conditions": [
+        "Zündung an, Motor AUS, Gaspedal nicht berühren",
+        "Kein Fehler im Motorsteuergerät",
+        "Kühlmittel möglichst > 80 °C (Forenempfehlung für Seilzug-Motoren)",
+        "Bordspannung ≥ 11,5 V",
+        "Drosselklappe sauber, Stecker gesteckt, Gaszug nicht zu straff"
+      ],
+      "expect": "Wenn 098 abgelehnt wird",
+      "after": "Zündung 10 s aus, Motor starten"
+    },
+    {
+      "name": "Nur bei E-Gas (ME7.5.10 mit E-Gas) – Gruppe 060",
+      "module": "01",
+      "group": 60,
+      "max_s": 60,
+      "conditions": [
+        "Zündung an, Motor AUS, Gaspedal nicht berühren",
+        "Kein Fehler im Motorsteuergerät",
+        "Kühlmittel möglichst > 80 °C (Forenempfehlung für Seilzug-Motoren)",
+        "Bordspannung ≥ 11,5 V",
+        "Drosselklappe sauber, Stecker gesteckt, Gaszug nicht zu straff"
+      ],
+      "expect": "Feld 4 'ADP. i.O.'",
+      "after": "Zündung 10 s aus, Motor starten"
+    }
   ]
 }

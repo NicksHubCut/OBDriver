@@ -60,12 +60,14 @@
           <button id="connectBtn" class="primary">Verbinden</button>
           <button id="disconnectBtn">Trennen</button>
           <button id="autoscanBtn" title="Alle Steuergeräte des Fahrzeugprofils abfragen">Auto-Scan</button>
+          <button id="identBtn" title="FIN und Teilenummern lesen und das Fahrzeug bestimmen">Fahrzeug erkennen</button>
         </div>
         <p class="hint">Zündung an, Motor darf laufen. Die K-Line-Reizung dauert etwa 2–4 Sekunden pro Versuch.</p>
       </div>
       <div class="card">
         <h3>Status</h3>
         <dl class="kv" id="connInfo"><dt>Status</dt><dd>getrennt</dd></dl>
+        <div id="identBox" class="hidden"></div>
         <div id="scanBox" class="hidden">
           <h3>Auto-Scan</h3>
           <div class="progress"><div id="scanBar"></div></div>
@@ -87,7 +89,13 @@
     </div>
     <div id="faultList" class="faults"></div>
     <h3>Verlauf</h3>
-    <table class="tbl" id="scanHist"><thead><tr><th>Zeit</th><th>Steuergerät</th><th>Fehler</th><th>Hinweis</th></tr></thead><tbody></tbody></table>
+    <div class="row gap wrap filter">
+      <label>von <input type="date" id="scanFrom"></label><label>bis <input type="date" id="scanTo"></label>
+      <select id="scanMod" style="width:auto"><option value="">alle Steuergeräte</option></select>
+      <button id="scanCmpBtn" disabled>Zwei markierte vergleichen</button>
+    </div>
+    <div id="scanDiff" class="card hidden"></div>
+    <table class="tbl" id="scanHist"><thead><tr><th></th><th>Zeit</th><th>Steuergerät</th><th>Fehler</th><th>Hinweis</th></tr></thead><tbody></tbody></table>
   </section>
 
   <!-- Live -->
@@ -107,6 +115,16 @@
       </div>
       <div id="groupHints" class="hint"></div>
     </div>
+    <div id="basicBanner" class="banner hidden"></div>
+    <div class="card" id="basicCard">
+      <div class="row gap wrap">
+        <strong>Grundeinstellung</strong>
+        <span id="basicProcs" class="chips"></span>
+        <input id="basicGroup" placeholder="Gruppe" size="6" style="width:90px">
+        <button id="basicCustom">Eigene Gruppe …</button>
+      </div>
+      <div class="hint" id="basicHint">Nur VAG-Steuergeräte. Startet einen Assistenten mit Vorbedingungen, Live-Anzeige, Zeitlimit und Abbruch.</div>
+    </div>
     <div id="tiles" class="tiles"></div>
     <div class="card">
       <div class="row gap">
@@ -122,7 +140,14 @@
   <section data-view="sessions" class="view">
     <h2>Aufnahmen</h2>
     <div class="split">
-      <div class="card list"><table class="tbl clickable" id="sessTbl"><thead><tr><th>Start</th><th>Titel</th><th>Dauer</th><th>⚑</th></tr></thead><tbody></tbody></table></div>
+      <div class="card list">
+        <div class="row gap wrap filter">
+          <label>von <input type="date" id="sessFrom"></label><label>bis <input type="date" id="sessTo"></label>
+          <input id="sessSearch" placeholder="Titel/Notiz suchen">
+        </div>
+        <button id="sessCmpBtn" class="primary" disabled style="margin:6px 0">Vorher/Nachher vergleichen</button>
+        <table class="tbl clickable" id="sessTbl"><thead><tr><th title="Zum Vergleichen zwei markieren">⇄</th><th>Start</th><th>Titel</th><th>Dauer</th><th>⚑</th></tr></thead><tbody></tbody></table>
+      </div>
       <div class="card" id="sessDetail"><p class="hint">Aufnahme links auswählen.</p></div>
     </div>
   </section>
@@ -149,6 +174,21 @@
         <button id="vehReset" title="Profilwerte (Steuergeräte, Messwertblöcke) auf Auslieferung zurücksetzen">Profil zurücksetzen</button>
         <button id="vehDelete" class="danger">Löschen</button>
       </div>
+    </div>
+    <div class="card">
+      <h3>Eigene Unterlagen</h3>
+      <p class="hint">PDF, Markdown, Text, HTML, Rechnungen, Notizen, Links. Die KI bekommt automatisch die Abschnitte, die zur Frage passen. PDFs brauchen Text (keine reinen Scans).</p>
+      <div class="row gap wrap">
+        <input type="file" id="docFile" multiple style="width:auto">
+        <select id="docScope" style="width:auto"><option value="v">nur dieses Fahrzeug</option><option value="">alle Fahrzeuge</option></select>
+        <button id="docUrlBtn">Link/Webseite …</button>
+        <button id="docNoteBtn">Notiz …</button>
+      </div>
+      <table class="tbl" id="docTbl" style="margin-top:10px"><thead><tr><th>Titel</th><th>gilt für</th><th>Text</th><th title="in den KI-Kontext">KI</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="card">
+      <h3>Werkstatt-Historie</h3>
+      <table class="tbl" id="histTbl"><thead><tr><th>Zeit</th><th>Vorgang</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
     </div>
   </section>
 
@@ -210,6 +250,8 @@
     <label><input type="checkbox" id="ctxScans" checked> Fehlerspeicher</label>
     <label><input type="checkbox" id="ctxLive" checked> Live-Werte</label>
     <label title="Aufnahme in der Ansicht 'Aufnahmen' auswählen"><input type="checkbox" id="ctxSess"> Aufnahme <span id="ctxSessName"></span></label>
+    <label><input type="checkbox" id="ctxDocs" checked> Unterlagen</label>
+    <label id="ctxCmpRow" class="hidden"><input type="checkbox" id="ctxCmp"> Vergleich <span id="ctxCmpName"></span></label>
     <a id="ctxShow" href="#" title="Kontext anzeigen, den die KI bekommt">ansehen</a>
   </div>
   <div class="quick">
@@ -231,5 +273,6 @@
 <script src="/md.js"></script>
 <script src="/chart.js"></script>
 <script src="/app.js"></script>
+<script src="/features.js"></script>
 </body>
 </html>

@@ -135,6 +135,76 @@ def session_md(store, sid, detail="normal"):
     return "\n".join(lines) + "\n"
 
 
+def compare_md(store, a, b):
+    """Vorher/Nachher: zwei Aufnahmen, Messwerte über den Namen zugeordnet."""
+    A, B = store.session(a), store.session(b)
+    if not A or not B:
+        return ""
+    if A["started"] > B["started"]:
+        A, B = B, A
+    lines = [f"## Vergleich: #{A['id']} „{A['title']}“ ({_ts(A['started'])}) → #{B['id']} „{B['title']}“ ({_ts(B['started'])})",
+             "", "A = ältere Aufnahme (vorher), B = neuere (nachher). Werte über den Namen zugeordnet.", "",
+             "| Messwert | Einheit | Mittel A | Mittel B | Δ Mittel | Δ % | min/max A | min/max B |",
+             "|---|---|---|---|---|---|---|---|"]
+    bmap = {c["name"]: c for c in B["channels"]}
+    for ca in A["channels"]:
+        cb = bmap.get(ca["name"])
+        if not cb or ca["avg"] is None or cb["avg"] is None:
+            continue
+        d = cb["avg"] - ca["avg"]
+        pct = f"{d / abs(ca['avg']) * 100:+.0f} %" if ca["avg"] else ""
+        lines.append(f"| {ca['name']} | {ca['unit']} | {_f(ca['avg'])} | {_f(cb['avg'])} | {d:+.2f} | {pct} | "
+                     f"{_f(ca['min'])} … {_f(ca['max'])} | {_f(cb['min'])} … {_f(cb['max'])} |")
+    only_a = [c["name"] for c in A["channels"] if c["name"] not in bmap]
+    names_a = {c["name"] for c in A["channels"]}
+    only_b = [c["name"] for c in B["channels"] if c["name"] not in names_a]
+    if only_a:
+        lines.append(f"\nNur in A: {', '.join(only_a)}")
+    if only_b:
+        lines.append(f"\nNur in B: {', '.join(only_b)}")
+    for S, tag in ((A, "A"), (B, "B")):
+        if S.get("notes"):
+            lines.append(f"\nNotizen {tag}: {S['notes']}")
+    return "\n".join(lines) + "\n"
+
+
+def scan_diff_md(old, new):
+    key = lambda f: f.get("code")  # noqa: E731
+    o, n = {key(f): f for f in old["faults"]}, {key(f): f for f in new["faults"]}
+    lines = [f"## Fehlerspeicher-Vergleich Steuergerät {new['module']}: {_ts(old['t'])} → {_ts(new['t'])}", ""]
+    gone = [f for k, f in o.items() if k not in n]
+    added = [f for k, f in n.items() if k not in o]
+    same = [f for k, f in n.items() if k in o]
+    for title, lst in (("Behoben / nicht mehr vorhanden", gone), ("Neu hinzugekommen", added), ("Unverändert", same)):
+        lines.append(f"**{title}:** " + (", ".join(f"{f['code']} {f.get('pcode', '')} {f.get('text', '')}".strip()
+                                                    for f in lst) or "–"))
+    return "\n".join(lines) + "\n"
+
+
+def events_md(events):
+    if not events:
+        return ""
+    lines = ["## Werkstatt-Historie (vom Tool protokolliert)", ""]
+    for e in events[:15]:
+        d = e.get("data") or {}
+        extra = f" – Ergebnis: {d['result']}" if d.get("result") else ""
+        lines.append(f"- {_ts(e['t'])}: {e['title']}{extra}")
+    return "\n".join(lines) + "\n"
+
+
+def docs_md(all_docs, picked):
+    if not all_docs:
+        return ""
+    lines = ["## Eigene Unterlagen des Nutzers", "",
+             "Vorhanden: " + "; ".join(d["title"] for d in all_docs[:30])]
+    if picked:
+        lines += ["", "### Passende Auszüge (automatisch zur Frage ausgewählt)", ""]
+        for c in picked:
+            src = f" (Quelle: {c['source']})" if c.get("source") else ""
+            lines += [f"**{c['title']}**{src}:", "", "> " + c["text"].replace("\n", "\n> "), ""]
+    return "\n".join(lines) + "\n"
+
+
 def session_csv(store, sid):
     s = store.session(sid)
     out = io.StringIO()
@@ -147,14 +217,25 @@ def session_csv(store, sid):
     return out.getvalue()
 
 
-def full_report(store, vehicle, scans, session_id=None, snapshot=None, chat=None, detail="normal", mask=True):
+def full_report(store, vehicle, scans, session_id=None, snapshot=None, chat=None, detail="normal", mask=True,
+                compare=None, events=None, docs=None):
     parts = [f"# Diagnosebericht – {vehicle.get('name', '') if vehicle else ''}", "",
              f"Erstellt am {_ts(time.time())} mit OBDriver.", "",
              vehicle_md(vehicle, mask), scans_md(scans)]
+    if events:
+        parts.append(events_md(events))
     if snapshot:
         parts.append(live_md(snapshot))
     if session_id:
         parts.append(session_md(store, session_id, detail))
+    if compare and len(compare) == 2:
+        parts.append(compare_md(store, int(compare[0]), int(compare[1])))
+        if detail == "ausführlich":
+            for c in compare:
+                if int(c) != (int(session_id) if session_id else -1):
+                    parts.append(session_md(store, int(c), "kompakt"))
+    if docs:
+        parts.append(docs)
     if chat:
         parts += ["## KI-Auswertung (Chat-Verlauf)", ""]
         for m in chat:

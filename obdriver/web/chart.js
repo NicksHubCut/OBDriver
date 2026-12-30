@@ -17,6 +17,11 @@
     return p(d.getHours()) + ":" + p(d.getMinutes()) + (withSec ? ":" + p(d.getSeconds()) : "");
   }
 
+  function rel(t) {
+    const s = Math.max(0, Math.round(t));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
   class StripChart {
     constructor(canvas, opts = {}) {
       this.c = canvas;
@@ -46,6 +51,10 @@
     }
     currentView() {
       if (this.followSec) { const now = Date.now() / 1000; return [now - this.followSec, now]; }
+      if (this.view) return this.view;
+      let a = Infinity, b = -Infinity;
+      for (const s of this.series) for (const d of [s.data, s.data2 || []]) if (d.length) { a = Math.min(a, d[0][0]); b = Math.max(b, d[d.length - 1][0]); }
+      if (a !== Infinity && this.series.some((s) => s.data2)) { const pad = Math.max(1, (b - a) * 0.01); return [a - pad, b + pad]; }
       if (this.view) return this.view;
       const e = this.extent();
       if (!e) return [Date.now() / 1000 - 60, Date.now() / 1000];
@@ -126,9 +135,11 @@
 
       this.series.forEach((s, i) => {
         const y0 = i * laneH, y1 = y0 + laneH;
-        const vis = s.data.filter((p) => p[0] >= t0 - (t1 - t0) * 0.05 && p[0] <= t1 + (t1 - t0) * 0.05);
+        const inView = (p) => p[0] >= t0 - (t1 - t0) * 0.05 && p[0] <= t1 + (t1 - t0) * 0.05;
+        const vis = s.data.filter(inView);
+        const vis2 = (s.data2 || []).filter(inView);
         let lo = Infinity, hi = -Infinity;
-        for (const p of vis) { if (p[2] != null) lo = Math.min(lo, p[2]); if (p[3] != null) hi = Math.max(hi, p[3]); }
+        for (const p of vis.concat(vis2)) { if (p[2] != null) lo = Math.min(lo, p[2]); if (p[3] != null) hi = Math.max(hi, p[3]); }
         if (lo === Infinity) { lo = 0; hi = 1; }
         if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
         const pad = (hi - lo) * 0.12;
@@ -164,6 +175,15 @@
           prevT = p[0];
         });
         ctx.stroke();
+        if (vis2.length) { // Vergleichskurve (gestrichelt)
+          ctx.strokeStyle = s.color2 || "#ff6b8b";
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          let pt = null;
+          vis2.forEach((p) => { const x = X(p[0]), y = Y(p[1]); if (pt === null || p[0] - pt > gap) ctx.moveTo(x, y); else ctx.lineTo(x, y); pt = p[0]; });
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
         ctx.restore();
         // Beschriftung
         let cur = vis.length ? vis[vis.length - 1] : null;
@@ -175,6 +195,12 @@
         const nameW = ctx.measureText(s.name).width;
         ctx.fillStyle = text;
         if (cur) ctx.fillText(`${fmt(cur[1])} ${s.unit || ""}`, padL + 14 + nameW, y0 + 13);
+        if (vis2.length) {
+          const c2 = tc != null ? vis2.reduce((a, b) => Math.abs(b[0] - tc) < Math.abs(a[0] - tc) ? b : a) : vis2[vis2.length - 1];
+          const off = padL + 14 + nameW + ctx.measureText(`${fmt(cur ? cur[1] : null)} ${s.unit || ""}`).width + 14;
+          ctx.fillStyle = s.color2 || "#ff6b8b";
+          ctx.fillText(`B: ${fmt(c2[1])}`, off, y0 + 13);
+        }
         ctx.fillStyle = muted;
         ctx.fillText(fmt(hi - pad), padL + this.plotW + 6, top + 4);
         ctx.fillText(fmt(lo + pad), padL + this.plotW + 6, bot);
@@ -188,7 +214,7 @@
       for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
         const x = X(t);
         ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H - axisH); ctx.globalAlpha = 0.35; ctx.stroke(); ctx.globalAlpha = 1;
-        ctx.fillText(clock(t, step < 60), x - 22, H - 6);
+        ctx.fillText(this.opts.relative ? rel(t) : clock(t, step < 60), x - 22, H - 6);
       }
       // Marker
       for (const m of this.markers) {
@@ -205,7 +231,7 @@
         ctx.strokeStyle = text; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H - axisH); ctx.stroke(); ctx.globalAlpha = 1;
         ctx.fillStyle = text;
-        ctx.fillText(clock(tc, true), Math.min(x + 4, W - 70), H - axisH - 20);
+        ctx.fillText(this.opts.relative ? rel(tc) : clock(tc, true), Math.min(x + 4, W - 70), H - axisH - 20);
       }
     }
   }

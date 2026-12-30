@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import signal
 import socket
 import sys
@@ -15,7 +16,8 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import ai, report
+from . import ai, docs as docsmod, report
+from .identify import match_profiles
 from .config import Config
 from .engine import Bus, Engine
 from .hw.ports import list_ports
@@ -25,7 +27,9 @@ from .storage import Store
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 PROFILES = os.path.join(HERE, "profiles")
-VERSION = "0.1.0"
+NOTES = os.path.join(HERE, "notes")
+VERSION = "0.2.0"
+MAX_UPLOAD = 50 * 1024 * 1024
 
 
 class App:
@@ -35,16 +39,42 @@ class App:
         self.config = Config(os.path.join(data_dir, "config.json"))
         self.bus = Bus()
         self.engine = Engine(self.store, self.bus)
+        self.docs_dir = os.path.join(data_dir, "docs")
+        os.makedirs(self.docs_dir, exist_ok=True)
         self._seed_vehicles()
+        self._seed_notes()
 
     def _seed_vehicles(self):
-        have = {v["id"] for v in self.store.vehicles()}
+        have = {v["id"]: v for v in self.store.vehicles()}
         for path in sorted(glob.glob(os.path.join(PROFILES, "*.json"))):
             with open(path, encoding="utf-8") as f:
                 p = json.load(f)
             p["profile"] = p["id"]
             if p["id"] not in have:
                 self.store.save_vehicle(p)
+                continue
+            v, changed = have[p["id"]], False  # neue Profilinhalte ergänzen, Nutzerdaten behalten
+            for k in ("procedures", "live_presets"):
+                if k not in v and k in p:
+                    v[k], changed = p[k], True
+            for mod, groups in p.get("groups", {}).items():
+                for g, d in groups.items():
+                    if g not in v.setdefault("groups", {}).setdefault(mod, {}):
+                        v["groups"][mod][g], changed = d, True
+            if changed:
+                self.store.save_vehicle(v)
+
+    def _seed_notes(self):
+        for path in sorted(glob.glob(os.path.join(NOTES, "*.md"))):
+            name = os.path.basename(path)
+            if self.store.has_builtin(name):
+                continue
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            title = (text.splitlines() or [name])[0].lstrip("# ").strip()
+            scope = re.search(r"<!--\s*scope:\s*([\w-]+)\s*-->", text)
+            vid = "" if not scope or scope.group(1) == "all" else scope.group(1)
+            self.store.add_doc(vid, title, name, "text/markdown", "OBDriver-Notiz", text, len(text), builtin=name)
 
     def profile(self, pid):
         path = os.path.join(PROFILES, f"{os.path.basename(pid)}.json")
@@ -53,16 +83,26 @@ class App:
                 return json.load(f)
         return None
 
-    def context_md(self, ctx):
+    def context_md(self, ctx, query=""):
         cfg = self.config.get()
         vid = ctx.get("vehicle_id") or cfg.get("vehicle_id")
         v = self.store.vehicle(vid)
         scans = self.store.latest_scans(vid) if ctx.get("scans", True) else []
         snap = self.engine.snapshot() if ctx.get("live", True) else None
         sid = ctx.get("session_id")
+        detail = ctx.get("detail") or cfg["ai"].get("detail", "normal")
+        docs_part = ""
+        if ctx.get("docs", True):
+            alld = self.store.docs(vid, with_text=True, ai_only=True)
+            q = " ".join([query, " ".join(f["code"] + " " + f.get("pcode", "") + " " + f.get("text", "")
+                                          for s_ in scans for f in s_["faults"]),
+                          " ".join(e["base"] for e in (snap or []))])
+            budget = {"kompakt": 1500, "normal": 4000, "ausführlich": 9000}.get(detail, 4000)
+            docs_part = report.docs_md(alld, docsmod.select(alld, q, budget, prefer=vid))
         return report.full_report(self.store, v, scans, session_id=int(sid) if sid else None, snapshot=snap,
-                                  detail=ctx.get("detail") or cfg["ai"].get("detail", "normal"),
-                                  mask=cfg["ai"].get("mask_vin", True))
+                                  detail=detail, mask=cfg["ai"].get("mask_vin", True),
+                                  compare=ctx.get("compare"), events=self.store.events(vid, 15) if v else None,
+                                  docs=docs_part)
 
 
 APP: App = None
@@ -276,19 +316,123 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True})
 
     def api_get_report(self, p, qs):
+        cmp_ = [x for x in qs.get("compare", "").split(",") if x]
         md = APP.context_md({"vehicle_id": qs.get("vehicle"), "session_id": qs.get("session"),
                              "live": qs.get("live") == "1", "scans": qs.get("scans", "1") == "1",
-                             "detail": qs.get("detail", "ausführlich")})
+                             "detail": qs.get("detail", "ausführlich"), "docs": qs.get("docs") == "1",
+                             "compare": cmp_ if len(cmp_) == 2 else None})
         headers = {}
         if qs.get("dl"):
             name = time.strftime("diagnose-%Y%m%d-%H%M.md")
             headers["Content-Disposition"] = f"attachment; filename={name}"
         self._send(200, md, "text/markdown; charset=utf-8", headers)
 
+    # ------------------------------------------------------------ Grundeinstellung / Erkennung
+    def api_post_basic(self, p, qs):
+        if p and p[0] == "stop":
+            APP.engine.stop_basic("vom Nutzer beendet")
+            return self._send(200, APP.engine.status())
+        b = self._json()
+        if not b.get("confirm"):
+            raise ValueError("Grundeinstellung nicht bestätigt")
+        APP.engine.start_basic(b.get("group"), b.get("max_s", 60), bool(b.get("experimental")))
+        self._send(200, APP.engine.status())
+
+    def api_post_identify(self, p, qs):
+        b = self._json()
+        res = APP.engine.identify_vehicle(b, probe=b.get("probe", True))
+        res["matches"] = match_profiles(res, APP.store.vehicles())
+        self._send(200, res)
+
+    def api_get_history(self, p, qs):
+        self._send(200, APP.store.events(qs.get("vehicle", ""), int(qs.get("n", 100))))
+
+    def api_get_compare(self, p, qs):
+        md = report.compare_md(APP.store, int(qs["a"]), int(qs["b"]))
+        h = {"Content-Disposition": f"attachment; filename=vergleich-{qs['a']}-{qs['b']}.md"} if qs.get("dl") else {}
+        self._send(200, md, "text/markdown; charset=utf-8", h)
+
+    def api_get_scandiff(self, p, qs):
+        a, b = APP.store.scans(ids=[int(qs["a"]), int(qs["b"])])[::-1]
+        self._send(200, report.scan_diff_md(a, b), "text/markdown; charset=utf-8")
+
+    # ------------------------------------------------------------ Unterlagen
+    def api_get_docs(self, p, qs):
+        if not p:
+            return self._send(200, APP.store.docs(qs.get("vehicle")))
+        d = APP.store.doc(int(p[0]))
+        if not d:
+            return self._send(404, {"error": "nicht gefunden"})
+        if len(p) > 1 and p[1] == "file":
+            path = os.path.join(APP.docs_dir, d["filename"])
+            if d["builtin"] or not os.path.isfile(path):
+                return self._send(200, d["text"] or "", "text/markdown; charset=utf-8")
+            with open(path, "rb") as f:
+                return self._send(200, f.read(), d["mime"] or "application/octet-stream",
+                                  {"Content-Disposition": "inline"})
+        self._send(200, d)
+
+    def api_post_docs(self, p, qs):
+        if p and p[0] == "url":
+            b = self._json()
+            url, title = b.get("url", "").strip(), b.get("title", "").strip()
+            text, note = "", ""
+            if b.get("fetch", True):
+                try:
+                    text, t2 = docsmod.fetch_url(url)
+                    title = title or t2
+                except Exception as e:  # noqa: BLE001
+                    note = f"Seite nicht geladen: {e}"
+            did = APP.store.add_doc(b.get("vehicle_id", ""), title or url, "", "text/uri-list", url, text, len(text))
+            return self._send(200, {"id": did, "note": note, "text_len": len(text)})
+        if p and p[0] == "note":
+            b = self._json()
+            text = b.get("text", "")
+            did = APP.store.add_doc(b.get("vehicle_id", ""), b.get("title") or "Notiz", "", "text/markdown",
+                                    "eigene Notiz", text, len(text))
+            return self._send(200, {"id": did})
+        if p:  # Eigenschaften ändern
+            b = self._json()
+            APP.store.update_doc(int(p[0]), title=b.get("title"), use_ai=b.get("use_ai"),
+                                 vehicle_id=b.get("vehicle_id"), text=b.get("text"))
+            return self._send(200, {"ok": True})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_UPLOAD:
+            raise ValueError("Datei zu groß (max. 50 MB)")
+        name = urllib.parse.unquote(self.headers.get("X-Filename", "datei"))
+        safe = re.sub(r"[^\w.\-äöüÄÖÜß ]", "_", os.path.basename(name))[:120] or "datei"
+        stored = f"{int(time.time() * 1000)}_{safe}"
+        path = os.path.join(APP.docs_dir, stored)
+        left = n
+        with open(path, "wb") as f:
+            while left > 0:
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        mime = self.headers.get("Content-Type") or mimetypes.guess_type(safe)[0] or ""
+        text, note = docsmod.extract(path, mime)
+        title = urllib.parse.unquote(self.headers.get("X-Title", "")) or os.path.splitext(name)[0]
+        did = APP.store.add_doc(urllib.parse.unquote(self.headers.get("X-Vehicle", "")), title, stored, mime,
+                                name, text, n)
+        self._send(200, {"id": did, "note": note, "text_len": len(text)})
+
+    def api_delete_docs(self, p, qs):
+        d = APP.store.doc(int(p[0]))
+        if d and d["filename"] and not d["builtin"]:
+            try:
+                os.remove(os.path.join(APP.docs_dir, d["filename"]))
+            except OSError:
+                pass
+        APP.store.delete_doc(int(p[0]))
+        self._send(200, {"ok": True})
+
     # ------------------------------------------------------------ ai
     def api_post_chat(self, p, qs):
         b = self._json()
-        ctx_md = APP.context_md(b.get("context") or {})
+        last_q = next((m.get("content", "") for m in reversed(b.get("messages", [])) if m.get("role") == "user"), "")
+        ctx_md = APP.context_md(b.get("context") or {}, last_q)
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -306,9 +450,11 @@ class Handler(BaseHTTPRequestHandler):
         if p and p[0] == "models":
             return self._send(200, ai.list_models(APP.config.get()))
         if p and p[0] == "context":
+            cmp_ = [x for x in qs.get("compare", "").split(",") if x]
             return self._send(200, APP.context_md(
-                {"session_id": qs.get("session"), "live": qs.get("live") == "1",
-                 "scans": qs.get("scans", "1") == "1"}), "text/markdown; charset=utf-8")
+                {"session_id": qs.get("session"), "live": qs.get("live") == "1", "vehicle_id": qs.get("vehicle"),
+                 "scans": qs.get("scans", "1") == "1", "docs": qs.get("docs", "1") == "1",
+                 "compare": cmp_ if len(cmp_) == 2 else None}, qs.get("q", "")), "text/markdown; charset=utf-8")
         self._send(404, {"error": "unbekannt"})
 
     def api_post_ai(self, p, qs):

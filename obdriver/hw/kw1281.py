@@ -14,7 +14,9 @@ T_IDENT_ASCII = 0xF6
 T_FAULTS = 0xFC
 T_GROUP = 0xE7
 T_GROUP_RAW = 0xF4
+T_GROUP_TEXT = 0x02
 C_READ_IDENT, C_CLEAR, C_END, C_READ_FAULTS, C_GROUP = 0x00, 0x05, 0x06, 0x07, 0x29
+C_BASIC = 0x28  # Grundeinstellung (VAG 1551/1552 Funktion 04): Gruppe senden, Antwort wie Messwertblock
 
 
 class KW1281:
@@ -99,16 +101,32 @@ class KW1281:
     def clear_faults(self):
         self.transact(C_CLEAR)
 
-    def read_group(self, group):
-        self.send_block(C_GROUP, bytes([group & 0xFF]))
+    def _group(self, title, group, what):
+        self.send_block(title, bytes([group & 0xFF]))
         t, p = self.recv_block()
         if t == T_GROUP:
             return decode_triplets(p)
         if t in (ACK, NAK):
-            raise ProtocolError(f"Messwertblock {group:03d} wird nicht unterstützt")
+            raise ProtocolError(f"{what} {group:03d} wird von diesem Steuergerät nicht unterstützt")
+        if t == T_GROUP_TEXT:
+            s = "".join(chr(c) if 32 <= c < 127 else " " for c in p).strip()
+            return [{"value": None, "unit": "", "text": s, "raw": list(p)}]
         if t == T_GROUP_RAW:
             return [{"value": None, "unit": "roh", "text": p.hex(" "), "raw": list(p)}]
-        raise ProtocolError(f"Unerwartete Antwort 0x{t:02X} auf Messwertblock")
+        raise ProtocolError(f"Unerwartete Antwort 0x{t:02X} auf {what}")
+
+    def read_group(self, group):
+        return self._group(C_GROUP, group, "Messwertblock")
+
+    def basic_setting(self, group):
+        """Grundeinstellung: jede Abfrage hält sie aktiv. Beenden durch normale Messwertabfrage."""
+        return self._group(C_BASIC, group, "Grundeinstellung")
+
+    def basic_setting_exit(self, group):
+        try:
+            self.read_group(group)
+        except ProtocolError:
+            pass
 
     def keepalive(self):
         if time.monotonic() - self.last > 0.5:

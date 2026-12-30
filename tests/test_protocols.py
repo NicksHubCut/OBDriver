@@ -72,6 +72,10 @@ class FakeKW1281ECU:
         if title == 0x05:
             self.faults = []
             return self.start_send(self.block(0x09))
+        if title == 0x28:  # Grundeinstellung
+            if payload[0] != 98:
+                return self.start_send(self.block(0x0A))
+            return self.start_send(self.block(0xE7, bytes([3, 10, 12, 21, 1, 125, 8, 1, 1, 37, 0, 5])))
         if title == 0x29:
             # Block 001: Drehzahl 800, Kühlmittel 90 °C, Lambda, Bits
             return self.start_send(self.block(0xE7, bytes([1, 200, 20, 5, 10, 190, 20, 128, 128, 16, 255, 0b10110000])))
@@ -147,6 +151,11 @@ class KW1281Test(unittest.TestCase):
             self.assertEqual(vals[0]["value"], 800.0)
             self.assertEqual(vals[1]["value"], 90.0)
             self.assertEqual(vals[3]["text"], "10110000")
+            vals = dev.basic_setting(98)
+            self.assertEqual(vals[3]["text"], "Status 5")
+            with self.assertRaises(Exception):
+                dev.basic_setting(60)
+            dev.basic_setting_exit(98)
             dev.keepalive()
             dev.clear_faults()
             self.assertEqual(dev.read_faults(), [])
@@ -168,6 +177,23 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual(decode(6, 100, 141)["value"], 14.1)
         self.assertEqual(decode(10, 0, 1)["text"], "WARM")
         self.assertEqual(decode(99, 1, 2)["unit"], "roh")
+
+
+class IdentifyDocsTest(unittest.TestCase):
+    def test_vin(self):
+        from obdriver.identify import decode_vin, identify
+        d = decode_vin("WAUZZZ4B04N000123")
+        self.assertEqual((d["make"], d["year"], d["type_code"]), ("Audi", 2004, "4B"))
+        self.assertEqual(decode_vin("WVWZZZ6NZYW000456")["year"], 2000)
+        r = identify([{"source": "Kombi", "ident": "6N0920802B  KOMBI+WEGFAHRSP VDO"}])
+        self.assertEqual(r["best"], "VW Polo 6N/6N2")
+
+    def test_docs_select(self):
+        from obdriver import docs
+        d = [{"title": "Kerzen", "text": "Zündkerzen wechseln alle 60000 km.\n\nDrehmoment 25 Nm."},
+             {"title": "Drosselklappe", "text": "Drosselklappe reinigen und Grundeinstellung Gruppe 098 durchführen."}]
+        out = docs.select(d, "Leerlauf schwankt nach Drosselklappe reinigen")
+        self.assertEqual(out[0]["title"], "Drosselklappe")
 
 
 class KWPFrameTest(unittest.TestCase):

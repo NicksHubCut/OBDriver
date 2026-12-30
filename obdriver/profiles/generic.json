@@ -17,8 +17,36 @@
   "ranges": {},
   "weak_points": [],
   "live_presets": [
-    {"name": "Motor Grundwerte", "module": "obd", "items": [12, 5, 4, 16]},
-    {"name": "Gemisch", "module": "obd", "items": [6, 7, 20, 12]},
-    {"name": "Fahrt", "module": "obd", "items": [12, 13, 17, 4]}
-  ]
+    {
+      "name": "Motor Grundwerte",
+      "module": "obd",
+      "items": [
+        12,
+        5,
+        4,
+        16
+      ]
+    },
+    {
+      "name": "Gemisch",
+      "module": "obd",
+      "items": [
+        6,
+        7,
+        20,
+        12
+      ]
+    },
+    {
+      "name": "Fahrt",
+      "module": "obd",
+      "items": [
+        12,
+        13,
+        17,
+        4
+      ]
+    }
+  ],
+  "procedures": []
 }

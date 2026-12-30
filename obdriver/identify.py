@@ -68,7 +68,7 @@ def identify(sources):
     for s in sources:
         for v in [s.get("vin") or ""] + VIN_RE.findall(s.get("ident") or ""):
             d = decode_vin(v)
-            if d and d not in vins and (d["make"] or d["type"]):
+            if d and d["vin"] not in {x["vin"] for x in vins} and (d["make"] or d["type"]):
                 d["source"] = s.get("source", "")
                 vins.append(d)
         for p in parts_from_text(s.get("ident")):

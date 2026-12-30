@@ -12,6 +12,7 @@ from collections import deque
 
 from .hw.connection import Connection
 from .hw.sim import SimConnection
+from .identify import identify
 from .knowledge import DEFAULT_RANGES, judge, range_for
 
 
@@ -63,6 +64,7 @@ class Engine:
         self.inhibit = None
         self.scan_cancel = False
         self.busy = ""
+        self.basic = None
         threading.Thread(target=self._run, daemon=True, name="engine").start()
 
     # ------------------------------------------------------------ logging
@@ -104,7 +106,7 @@ class Engine:
 
     def _run(self):
         while True:
-            live = bool(self.conn and self.live_items)
+            live = bool(self.conn and (self.live_items or self.basic))
             try:
                 job = self.jobs.get_nowait() if live else self.jobs.get(timeout=0.2)
             except queue.Empty:
@@ -114,7 +116,9 @@ class Engine:
                 continue
             try:
                 if self.conn:
-                    if self.live_items:
+                    if self.basic:
+                        self._poll_basic()
+                    elif self.live_items:
                         self._poll_one()
                     else:
                         self.conn.keepalive()
@@ -131,6 +135,8 @@ class Engine:
                 "connection": self.conn.info if self.conn else None,
                 "cfg": self.cfg, "vehicle_id": self.vehicle["id"] if self.vehicle else None,
                 "live_items": self.live_items, "rate": round(self.rate, 1),
+                "basic": {k: self.basic[k] for k in ("group", "started", "max_s", "last_text", "error")}
+                if self.basic else None,
                 "recording": {"session_id": self.rec["sid"], "started": self.rec["started"],
                               "samples": self.rec["count"]} if self.rec else None}
 
@@ -199,6 +205,8 @@ class Engine:
             self.conn = None
 
     def _comm_error(self, e):
+        if self.basic:
+            self._basic_finish(f"abgebrochen: {e}")
         self.log(f"Kommunikationsfehler: {e}")
         if not isinstance(e, (OSError,)) and "Zeitüberschreitung" not in str(e):
             self.log(traceback.format_exc().strip().splitlines()[-1])
@@ -324,6 +332,10 @@ class Engine:
         self.live_idx += 1
         vals = self.conn.read_item(item)
         self._reads += 1
+        out = self._decorate(vals, item)
+        self.bus.publish("samples", {"t": time.time(), "item": item, "values": out})
+
+    def _decorate(self, vals, item, basic=False):
         t = time.time()
         obd = self.cfg.get("mode") == "obd2"
         module = "OBD" if obd else self.conn.info["address"]
@@ -338,8 +350,8 @@ class Engine:
             if label == "-":
                 continue
             name = v.get("name") or label or f"Feld {i + 1}"
-            key = f"{module}:{item}:{i}"
-            disp = name if obd else f"{name} [{item:03d}]"
+            key = f"{module}:{'GE' if basic else ''}{item}:{i}"
+            disp = name if obd else f"{name} [{'GE ' if basic else ''}{item:03d}]"
             rng = range_for(name, ranges, idle)
             prev = self.latest.get(key)
             entry = {"key": key, "name": disp, "base": name, "unit": v.get("unit", ""), "value": v.get("value"),
@@ -356,7 +368,117 @@ class Engine:
                     cid = self.store.channel_id(self.rec["sid"], key, disp, entry["unit"])
                     self.rec["chan"][key] = cid
                 self.rec["buf"].append((cid, t, entry["value"]))
-        self.bus.publish("samples", {"t": t, "item": item, "values": out})
+        return out
+
+    # ------------------------------------------------------------ Grundeinstellung
+    def start_basic(self, group, max_s=60, allow_experimental=False):
+        def job():
+            self._need_conn()
+            info = self.conn.info
+            if not info.get("basic"):
+                raise RuntimeError("Grundeinstellung ist mit dieser Verbindung nicht möglich (nur VAG KW1281/KWP2000).")
+            if info["basic"] == "experimentell" and not allow_experimental:
+                raise RuntimeError("Dieses Steuergerät spricht KWP2000 – Grundeinstellung ist dort experimentell und "
+                                   "muss ausdrücklich freigegeben werden.")
+            g = int(group)
+            if not 0 < g < 256:
+                raise ValueError("Gruppe 1–255")
+            self.basic = {"group": g, "started": time.time(), "t0": time.monotonic(),
+                          "max_s": max(10, min(int(max_s or 60), 300)), "last_text": "", "error": "", "history": [],
+                          "saved_items": self.live_items}
+            self.live_items = []
+            self.latest = {}
+            self.log(f"Grundeinstellung Gruppe {g:03d} gestartet (max. {self.basic['max_s']} s)")
+            self._publish_status()
+        self.call(job)
+
+    def stop_basic(self, reason="beendet"):
+        def job():
+            if self.basic:
+                self._basic_finish(reason)
+        self.call(job)
+
+    def _poll_basic(self):
+        b = self.basic
+        if time.monotonic() - b["t0"] > b["max_s"]:
+            self._basic_finish("Zeitlimit erreicht")
+            return
+        try:
+            vals = self.conn.basic_setting(b["group"])
+        except Exception as e:  # noqa: BLE001
+            if "nicht unterstützt" in str(e):
+                b["error"] = str(e)
+                self._basic_finish("abgelehnt")
+                return
+            raise
+        self._reads += 1
+        texts = [v.get("text", "") for v in vals if v.get("value") is None and v.get("text")]
+        if texts:
+            b["last_text"] = " · ".join(texts)
+        entries = self._decorate(vals, b["group"], basic=True)
+        snap = {"t": time.time(), "values": [{"name": e["base"], "text": e["text"], "value": e["value"],
+                                               "unit": e["unit"]} for e in entries]}
+        if not b["history"] or b["history"][-1]["values"] != snap["values"]:
+            b["history"].append(snap)
+            b["history"] = b["history"][-40:]
+        self.bus.publish("samples", {"t": time.time(), "item": b["group"], "values": entries, "basic": True})
+
+    def _basic_finish(self, reason):
+        b, self.basic = self.basic, None
+        try:
+            if self.conn:
+                self.conn.basic_setting_exit(b["group"])
+        except Exception as e:  # noqa: BLE001
+            self.log(f"Beenden der Grundeinstellung: {e}")
+        dur = time.time() - b["started"]
+        result = b["last_text"] or b["error"] or ""
+        ok = "i.o" in result.lower() or "ok" == result.lower().strip()
+        self.log(f"Grundeinstellung {b['group']:03d} {reason} nach {dur:.0f} s – {result}")
+        if self.vehicle:
+            self.store.add_event(self.vehicle["id"], "grundeinstellung",
+                                 f"Grundeinstellung Gruppe {b['group']:03d}: {reason}",
+                                 {"group": b["group"], "module": self.conn.info["address"] if self.conn else "",
+                                  "duration_s": round(dur), "result": result, "ok": ok, "reason": reason,
+                                  "verlauf": b["history"][-12:]})
+        self.live_items = b.get("saved_items") or []
+        self.bus.publish("basic_done", {"group": b["group"], "reason": reason, "result": result, "ok": ok,
+                                        "duration_s": round(dur)})
+        self._publish_status()
+
+    # ------------------------------------------------------------ Fahrzeugerkennung
+    def identify_vehicle(self, cfg_base, probe=True):
+        """Liest FIN (OBD-II, KWP2000) und Teilenummern (Motor 01, Kombi 17) und wertet sie aus."""
+        def job():
+            sources = []
+            self.vehicle = self.store.vehicle(cfg_base.get("vehicle_id")) or self.vehicle
+            if self.conn:
+                i = self.conn.info
+                sources.append({"source": f"aktuelle Verbindung {i['address']}", "ident": i["ident"], "vin": i.get("vin")})
+            if probe:
+                self.live_items = []
+                self._close()
+                steps = [("obd2", "33", "OBD-II"), ("vag", "01", "Motor"), ("vag", "17", "Kombiinstrument")]
+                if cfg_base.get("adapter") == "elm327":
+                    steps = steps[:1]
+                for i, (mode, addr, label) in enumerate(steps):
+                    self.busy = f"Erkenne Fahrzeug {i + 1}/{len(steps)}: {label} …"
+                    self._publish_status()
+                    try:
+                        self.conn = self._open(dict(cfg_base, mode=mode, address=addr))
+                        inf = self.conn.info
+                        sources.append({"source": label, "ident": inf["ident"], "vin": inf.get("vin")})
+                    except Exception as e:  # noqa: BLE001
+                        sources.append({"source": label, "error": str(e)})
+                    finally:
+                        self._close()
+                    time.sleep(0.4)
+                self.busy = ""
+                self.state = "getrennt"
+                self._publish_status()
+            res = identify([s for s in sources if not s.get("error")])
+            res["sources"] = sources
+            return res
+        return self.call(job, timeout=180)
 
     # ------------------------------------------------------------ recording
     def start_recording(self, title=""):

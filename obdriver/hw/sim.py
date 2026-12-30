@@ -18,12 +18,15 @@ SCENARIOS = {
     "audi_a6_c5_20_alt": {
         "faults": {"01": [(17544, 0x89)], "03": [], "15": [], "17": [], "08": [(797, 0x83)]},
         "idle_lambda_offset": 7.5, "adapt_add": 9.4, "adapt_mul": 2.1, "o2_dead": False,
-        "ident": {"01": "8E0909018A  2.0l R4/5V ME7.5 | 0030 | Coding 00031", "17": "8E0920900G  KOMBI+WEGFAHRS. VDO"},
+        "ident": {"01": "4B0906018AP 2.0l R4/5V ME7.5 | 0030 | Coding 00031", "17": "4B0920932E  KOMBI+WEGFAHRS. VDO",
+                  "08": "4B0820043AF  A6 Klimavollautomat"},
+        "vin": "WAUZZZ4B04N000123", "basic": {60}, "proto01": "KWP2000",
     },
     "vw_polo_6n2_14": {
         "faults": {"01": [(16518, 0x83)], "17": [(771, 0x1D)], "03": [], "15": []},
         "idle_lambda_offset": 0.5, "adapt_add": 1.2, "adapt_mul": -0.8, "o2_dead": True,
         "ident": {"01": "036906014AM MARELLI 4LV 1.4 | Coding 00031", "17": "6N0920802B  KOMBI+WEGFAHRSP VDO"},
+        "vin": "WVWZZZ6NZYW000456", "basic": {98, 1}, "proto01": "KW1281",
     },
 }
 DEFAULT = SCENARIOS["audi_a6_c5_20_alt"]
@@ -93,16 +96,35 @@ class SimConnection:
         time.sleep(0.8)
         if self.mode == "vag" and self.addr not in self.sc["faults"] and self.addr not in self.sc["ident"]:
             raise ProtocolError(f"Simulator: Steuergerät 0x{self.addr} nicht verbaut")
-        self.protocol = "Simulator " + ("KW1281" if self.mode == "vag" else "OBD-II")
+        proto = self.sc.get("proto01", "KW1281") if self.addr == "01" else "KW1281"
+        self.protocol = "Simulator " + (proto if self.mode == "vag" else "OBD-II")
         self.ident = self.sc["ident"].get(self.addr, f"SIM-Steuergerät {self.addr}") if self.mode == "vag" \
-            else "Simulator ISO 9141-2 VIN WAUZZZ4B0SIM00001"
+            else "Simulator ISO 9141-2"
+        self.vin = self.sc.get("vin", "") if (self.mode == "obd2" or proto == "KWP2000") else ""
+        self.basic_t0 = None
         self.supported = sorted(PIDS) if self.mode == "obd2" else None
         log(f"Simulator verbunden ({self.protocol}) – {self.ident}")
 
     @property
     def info(self):
         return {"adapter": "sim", "mode": self.mode, "address": self.addr, "protocol": self.protocol,
-                "ident": self.ident, "baud": None, "supported": self.supported}
+                "ident": self.ident, "baud": None, "supported": self.supported, "vin": self.vin,
+                "basic": "" if self.mode == "obd2" else ("experimentell" if "KWP" in self.protocol else "ok")}
+
+    def basic_setting(self, group):
+        time.sleep(0.25)
+        if self.mode != "vag" or self.addr != "01" or group not in self.sc.get("basic", set()):
+            raise ProtocolError(f"Grundeinstellung {group:03d} wird von diesem Steuergerät nicht unterstützt")
+        if self.basic_t0 is None:
+            self.basic_t0 = time.monotonic()
+        dt = time.monotonic() - self.basic_t0
+        done = dt > 8
+        angle = 2.4 + (0 if done else 20 * abs(math.sin(dt * 1.5)))
+        return [_v(angle, "%"), _v(angle * 0.98 + 1.1, "%"), _v(min(8, int(dt)), ""),
+                _t("ADP. i.O." if done else "ADP. läuft")]
+
+    def basic_setting_exit(self, group):
+        self.basic_t0 = None
 
     def read_faults(self):
         time.sleep(0.4)

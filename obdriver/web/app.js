@@ -70,6 +70,7 @@ function show(view) {
   if (view === "faults") loadScanHist();
   if (view === "sessions") loadSessions();
   if (view === "log") loadLog();
+  if (view === "vehicle") { loadDocs(); loadHistory(); }
   if (view === "live") { renderItems(); liveChart.draw(); }
 }
 $$(".side a").forEach((a) => a.addEventListener("click", () => show(a.dataset.view)));
@@ -101,6 +102,7 @@ function startEvents() {
   es.addEventListener("samples", (e) => onSamples(JSON.parse(e.data)));
   es.addEventListener("marker", (e) => { S.markers.push(JSON.parse(e.data)); liveChart.setMarkers(S.markers); });
   es.addEventListener("scan", (e) => onScan(JSON.parse(e.data)));
+  es.addEventListener("basic_done", (e) => onBasicDone(JSON.parse(e.data)));
   es.addEventListener("log", (e) => {
     if (S.view === "log") { const p = $("#logPre"); p.textContent += JSON.parse(e.data) + "\n"; p.scrollTop = p.scrollHeight; }
   });
@@ -130,6 +132,8 @@ function selectVehicle(id, save = true) {
   renderChat();
   if (S.view === "faults") loadScanHist();
   if (S.view === "sessions") loadSessions();
+  if (S.view === "vehicle") { loadDocs(); loadHistory(); }
+  renderBasicProcs();
 }
 $("#vehicleSel").addEventListener("change", (e) => selectVehicle(e.target.value));
 
@@ -259,6 +263,7 @@ function applyStatus(e) {
   $("#connInfo").innerHTML = info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("#faultsModule").textContent = c ? `Steuergerät ${c.address}: ${moduleName(c.address)}` : "Nicht verbunden";
   if (JSON.stringify(prevConn) !== JSON.stringify(c) && S.view === "live") renderItems();
+  renderBasic(e);
 }
 function moduleName(addr) {
   if (addr === "33") return "OBD-II Motor";
@@ -302,11 +307,42 @@ $("#clearFaultsBtn").onclick = (e) => guard(async () => {
 $("#askFaultsBtn").onclick = () => askChat("Bewerte den Fehlerspeicher: Welche Einträge hängen zusammen, was ist die wahrscheinlichste gemeinsame Ursache, und in welcher Reihenfolge soll ich prüfen?");
 async function loadScanHist() {
   if (!S.vehicle) return;
-  const rows = await api("scans?vehicle=" + encodeURIComponent(S.vehicle.id));
-  $("#scanHist tbody").innerHTML = rows.slice(0, 100).map((s) => `<tr><td>${fmtTime(s.t)}</td><td>${esc(s.module)} ${esc(s.module_name)}</td>
-    <td>${s.faults.length ? s.faults.map((f) => esc(f.code + (f.pcode ? "/" + f.pcode : ""))).join(", ") : '<span class="hint">keine</span>'}</td><td class="hint">${esc(s.note)}</td></tr>`).join("")
-    || `<tr><td colspan="4" class="hint">Noch keine Abfragen.</td></tr>`;
+  S.scans = await api("scans?vehicle=" + encodeURIComponent(S.vehicle.id));
+  const mods = [...new Set(S.scans.map((x) => x.module))].sort();
+  const ms = $("#scanMod"), cur = ms.value;
+  ms.innerHTML = '<option value="">alle Steuergeräte</option>' + mods.map((m) => `<option value="${esc(m)}">${esc(m)} ${esc(moduleName(m))}</option>`).join("");
+  ms.value = mods.includes(cur) ? cur : "";
+  renderScanHist();
 }
+function inRange(t, fromId, toId) {
+  const f = $(fromId).value, to = $(toId).value;
+  if (f && t < new Date(f + "T00:00:00").getTime() / 1000) return false;
+  if (to && t > new Date(to + "T23:59:59").getTime() / 1000) return false;
+  return true;
+}
+S.scanSel = new Set();
+function renderScanHist() {
+  const rows = (S.scans || []).filter((x) => inRange(x.t, "#scanFrom", "#scanTo") && (!$("#scanMod").value || x.module === $("#scanMod").value));
+  $("#scanHist tbody").innerHTML = rows.slice(0, 200).map((x) => `<tr><td><input type="checkbox" data-sc="${x.id}" ${S.scanSel.has(x.id) ? "checked" : ""}></td><td>${fmtTime(x.t)}</td><td>${esc(x.module)} ${esc(x.module_name)}</td>
+    <td>${x.faults.length ? x.faults.map((f) => esc(f.code + (f.pcode ? "/" + f.pcode : ""))).join(", ") : '<span class="hint">keine</span>'}</td><td class="hint">${esc(x.note)}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="hint">Keine Abfragen im gewählten Zeitraum.</td></tr>`;
+  $$("#scanHist [data-sc]").forEach((cb) => cb.onchange = () => {
+    const id = +cb.dataset.sc;
+    cb.checked ? S.scanSel.add(id) : S.scanSel.delete(id);
+    while (S.scanSel.size > 2) S.scanSel.delete([...S.scanSel][0]);
+    renderScanHist();
+  });
+  $("#scanCmpBtn").disabled = S.scanSel.size !== 2;
+}
+["#scanFrom", "#scanTo", "#scanMod"].forEach((id) => $(id).addEventListener("change", renderScanHist));
+$("#scanCmpBtn").onclick = () => guard(async () => {
+  const [a, b] = [...S.scanSel];
+  const md = await api(`scandiff?a=${a}&b=${b}`);
+  $("#scanDiff").innerHTML = MD.render(md) + `<div class="row gap"><button id="scanDiffAi">KI fragen</button><button id="scanDiffClose">Schließen</button></div>`;
+  $("#scanDiff").classList.remove("hidden");
+  $("#scanDiffClose").onclick = () => $("#scanDiff").classList.add("hidden");
+  $("#scanDiffAi").onclick = () => askChat("Hier der Vergleich zweier Fehlerspeicher-Abfragen:\n\n" + md + "\nWas bedeutet die Veränderung, und war die Reparatur erfolgreich?");
+});
 
 // ------------------------------------------------------------------ live
 const liveChart = new StripChart($("#liveChart"), { follow: 300, empty: "Live-Abfrage starten, dann erscheinen hier die Verläufe.", onReset: () => liveChart.follow(+$("#liveWindow").value) });
@@ -416,7 +452,10 @@ function renderTiles() {
     el.querySelector(".mm").textContent = m.value != null ? `min ${fmtNum(m.min)} · max ${fmtNum(m.max)}${m.range ? ` · Soll ${m.range[0]}…${m.range[1]}` : ""}` : "";
   }
 }
-function keyOrder(k) { const p = k.split(":"); return (+p[1]) * 10 + (+p[2]); }
+function keyOrder(k) {
+  const p = k.split(":");
+  return (p[1].startsWith("GE") ? 100000 : 0) + (parseInt(p[1].replace(/\D/g, ""), 10) || 0) * 10 + (+p[2] || 0);
+}
 function renderLiveChart() {
   const keys = Object.keys(S.live.buf).sort((a, b) => keyOrder(a) - keyOrder(b));
   liveChart.setSeries(keys.map((k) => ({ key: k, name: S.live.meta[k].name, unit: S.live.meta[k].unit, data: S.live.buf[k], range: S.live.meta[k].range })));
@@ -451,14 +490,32 @@ $("#markBtn").onclick = () => guard(() => setMarker(!document.body.classList.con
 $("#driveBtn").onclick = () => { document.body.classList.toggle("drive"); if (document.body.classList.contains("drive")) show("live"); };
 
 // ------------------------------------------------------------------ sessions
+S.sessSel = new Set();
 async function loadSessions() {
   if (!S.vehicle) return;
-  const rows = await api("sessions?vehicle=" + encodeURIComponent(S.vehicle.id));
-  $("#sessTbl tbody").innerHTML = rows.map((s) => `<tr data-id="${s.id}" class="${S.session === s.id ? "sel" : ""}"><td>${fmtTime(s.started)}</td><td>${esc(s.title)}</td>
-    <td>${s.ended ? fmtDur(s.ended - s.started) : "läuft"}</td><td>${s.n_markers || ""}</td></tr>`).join("")
-    || `<tr><td colspan="4" class="hint">Noch keine Aufnahmen. Live-Daten starten → „● Aufnahme“.</td></tr>`;
-  $$("#sessTbl tbody tr[data-id]").forEach((tr) => tr.onclick = () => openSession(+tr.dataset.id));
+  S.sessions = await api("sessions?vehicle=" + encodeURIComponent(S.vehicle.id));
+  renderSessions();
 }
+function renderSessions() {
+  const q = $("#sessSearch").value.trim().toLowerCase();
+  const rows = (S.sessions || []).filter((x) => inRange(x.started, "#sessFrom", "#sessTo") &&
+    (!q || (x.title + " " + (x.notes || "")).toLowerCase().includes(q)));
+  $("#sessTbl tbody").innerHTML = rows.map((x) => `<tr data-id="${x.id}" class="${S.session === x.id ? "sel" : ""}"><td><input type="checkbox" data-cmp="${x.id}" ${S.sessSel.has(x.id) ? "checked" : ""}></td><td>${fmtTime(x.started)}</td><td>${esc(x.title)}</td>
+    <td>${x.ended ? fmtDur(x.ended - x.started) : "läuft"}</td><td>${x.n_markers || ""}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="hint">Keine Aufnahmen im Zeitraum. Live-Daten starten → „● Aufnahme“.</td></tr>`;
+  $$("#sessTbl tbody tr[data-id]").forEach((tr) => tr.onclick = (e) => { if (!e.target.matches("input")) openSession(+tr.dataset.id); });
+  $$("#sessTbl [data-cmp]").forEach((cb) => cb.onchange = () => {
+    const id = +cb.dataset.cmp;
+    cb.checked ? S.sessSel.add(id) : S.sessSel.delete(id);
+    while (S.sessSel.size > 2) S.sessSel.delete([...S.sessSel][0]);
+    renderSessions();
+  });
+  $("#sessCmpBtn").disabled = S.sessSel.size !== 2;
+  $("#sessCmpBtn").textContent = S.sessSel.size === 2 ? `Vergleichen: #${[...S.sessSel].join(" ↔ #")}` : "Vorher/Nachher: zwei Aufnahmen markieren";
+}
+["#sessFrom", "#sessTo"].forEach((id) => $(id).addEventListener("change", renderSessions));
+$("#sessSearch").addEventListener("input", renderSessions);
+$("#sessCmpBtn").onclick = () => guard(() => openCompare(...[...S.sessSel]));
 let sessChart = null;
 async function openSession(id) {
   S.session = id;
@@ -601,7 +658,8 @@ function renderChat() {
 }
 function chatContext() {
   return { vehicle_id: S.vehicle?.id, scans: $("#ctxScans").checked, live: $("#ctxLive").checked,
-    session_id: $("#ctxSess").checked && S.session ? S.session : null };
+    session_id: $("#ctxSess").checked && S.session ? S.session : null, docs: $("#ctxDocs").checked,
+    compare: $("#ctxCmp").checked && S.compare ? S.compare : null };
 }
 async function askChat(q) {
   openChat();
@@ -660,7 +718,9 @@ $("#chatExport").onclick = () => download("ki-chat.md", S.chat.map((m) => (m.rol
 $("#ctxShow").onclick = (e) => guard(async () => {
   e.preventDefault();
   const c = chatContext();
-  const md = await api(`ai/context?live=${c.live ? 1 : 0}&scans=${c.scans ? 1 : 0}${c.session_id ? "&session=" + c.session_id : ""}`);
+  const q = $("#chatInput").value || S.chat.filter((m) => m.role === "user").slice(-1)[0]?.content || "";
+  const md = await api(`ai/context?vehicle=${encodeURIComponent(c.vehicle_id || "")}&live=${c.live ? 1 : 0}&scans=${c.scans ? 1 : 0}&docs=${c.docs ? 1 : 0}` +
+    `${c.session_id ? "&session=" + c.session_id : ""}${c.compare ? "&compare=" + c.compare.join(",") : ""}&q=${encodeURIComponent(q)}`);
   await confirmDlg(`<h3>Kontext für die KI (${md.length} Zeichen)</h3><pre>${esc(md)}</pre>`, "Schließen");
 });
 
@@ -675,4 +735,4 @@ document.addEventListener("keydown", (e) => {
 });
 if (matchMedia("(prefers-color-scheme: light)").matches && localStorage.getItem("theme") !== "dark") document.documentElement.classList.add("light");
 
-init().catch((e) => toast("Start fehlgeschlagen: " + e.message, true, 10000));
+// init() wird am Ende von features.js aufgerufen

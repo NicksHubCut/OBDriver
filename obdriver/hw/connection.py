@@ -94,7 +94,8 @@ class Connection:
         return {"adapter": self.adapter, "mode": self.mode, "address": f"{self.address:02X}",
                 "protocol": self.protocol, "ident": self.ident,
                 "baud": self.port.baud if self.port else None,
-                "supported": getattr(self.dev, "supported", None)}
+                "supported": getattr(self.dev, "supported", None), "vin": getattr(self.dev, "vin", "") or "",
+                "basic": ("ok" if self.protocol == "KW1281" else "experimentell") if hasattr(self.dev, "basic_setting") else ""}
 
     def read_faults(self):
         return self.dev.read_faults()
@@ -107,6 +108,16 @@ class Connection:
 
     def read_item(self, item):
         return self.dev.read_group(item)
+
+    @property
+    def can_basic(self):
+        return hasattr(self.dev, "basic_setting")
+
+    def basic_setting(self, group):
+        return self.dev.basic_setting(group)
+
+    def basic_setting_exit(self, group):
+        self.dev.basic_setting_exit(group)
 
     def keepalive(self):
         self.dev.keepalive()

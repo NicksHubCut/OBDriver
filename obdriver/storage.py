@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS channels(id INTEGER PRIMARY KEY, session_id INTEGER, 
 CREATE TABLE IF NOT EXISTS samples(channel_id INTEGER, t REAL, v REAL);
 CREATE INDEX IF NOT EXISTS samples_ct ON samples(channel_id, t);
 CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY, session_id INTEGER, t REAL, label TEXT);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, vehicle_id TEXT, t REAL, kind TEXT, title TEXT, data TEXT);
+CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, vehicle_id TEXT, title TEXT, filename TEXT, mime TEXT,
+    added REAL, source TEXT, text TEXT, size INTEGER, use_ai INTEGER DEFAULT 1, builtin TEXT DEFAULT '');
 """
 
 
@@ -83,6 +86,49 @@ class Store:
         for s in self.scans(vehicle_id, limit=500):
             out.setdefault(s["module"], s)
         return list(out.values())
+
+    # ----------------------------------------------------------- events (Werkstatt-Historie)
+    def add_event(self, vehicle_id, kind, title, data=None):
+        return self.x("INSERT INTO events(vehicle_id, t, kind, title, data) VALUES(?,?,?,?,?)",
+                      (vehicle_id, time.time(), kind, title, json.dumps(data or {}, ensure_ascii=False)))
+
+    def events(self, vehicle_id, limit=100):
+        rows = self.q("SELECT * FROM events WHERE vehicle_id=? ORDER BY t DESC LIMIT ?", (vehicle_id, limit))
+        for r in rows:
+            r["data"] = json.loads(r["data"] or "{}")
+        return rows
+
+    # ----------------------------------------------------------- docs (eigene Unterlagen)
+    def add_doc(self, vehicle_id, title, filename, mime, source, text, size, builtin=""):
+        return self.x("INSERT INTO docs(vehicle_id, title, filename, mime, added, source, text, size, builtin) "
+                      "VALUES(?,?,?,?,?,?,?,?,?)",
+                      (vehicle_id, title, filename, mime, time.time(), source, text, size, builtin))
+
+    def docs(self, vehicle_id=None, with_text=False, ai_only=False):
+        cols = "*" if with_text else "id, vehicle_id, title, filename, mime, added, source, size, use_ai, builtin, " \
+                                     "LENGTH(text) AS text_len"
+        sql = f"SELECT {cols} FROM docs WHERE 1=1"
+        args = []
+        if vehicle_id is not None:
+            sql += " AND (vehicle_id=? OR vehicle_id='')"
+            args.append(vehicle_id)
+        if ai_only:
+            sql += " AND use_ai=1"
+        return self.q(sql + " ORDER BY vehicle_id DESC, title", tuple(args))
+
+    def doc(self, did):
+        return self.q("SELECT * FROM docs WHERE id=?", (did,), one=True)
+
+    def update_doc(self, did, **kw):
+        for k in ("title", "use_ai", "vehicle_id", "text"):
+            if k in kw and kw[k] is not None:
+                self.x(f"UPDATE docs SET {k}=? WHERE id=?", (kw[k], did))
+
+    def delete_doc(self, did):
+        self.x("DELETE FROM docs WHERE id=?", (did,))
+
+    def has_builtin(self, name):
+        return bool(self.q("SELECT 1 FROM docs WHERE builtin=?", (name,), one=True))
 
     # ----------------------------------------------------------- sessions
     def start_session(self, vehicle_id, title, info):
