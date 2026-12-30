@@ -1,0 +1,71 @@
+{
+  "id": "audi_a6_c5_20_alt",
+  "name": "Audi A6 C5 Avant 2.0",
+  "make": "Audi",
+  "model": "A6 C5 (Typ 4B) Avant",
+  "year": 2004,
+  "engine": "2.0 20V Benzin, vermutlich Motorkennbuchstabe ALT (96 kW/130 PS), Bosch ME7.5, E-Gas",
+  "engine_code": "ALT",
+  "fuel": "Benzin",
+  "vin": "",
+  "mileage": "",
+  "notes": "",
+  "diag": "K-Line über KKL-Kabel. Motor-Steuergerät meist KWP2000 (VAG), andere Steuergeräte KW1281/KWP2000. Generisches EOBD (Adresse 33) vorhanden. Kein CAN-Diagnose.",
+  "default_mode": "vag",
+  "modules": [
+    {"address": "01", "name": "Motorelektronik"},
+    {"address": "02", "name": "Getriebeelektronik (nur Automatik/Multitronic)"},
+    {"address": "03", "name": "ABS/ESP"},
+    {"address": "08", "name": "Klimaanlage/Climatronic"},
+    {"address": "15", "name": "Airbag"},
+    {"address": "16", "name": "Lenkradelektronik"},
+    {"address": "17", "name": "Schalttafeleinsatz (Kombiinstrument)"},
+    {"address": "25", "name": "Wegfahrsperre"},
+    {"address": "35", "name": "Zentralverriegelung"},
+    {"address": "45", "name": "Innenraumüberwachung"},
+    {"address": "46", "name": "Komfortsystem"},
+    {"address": "55", "name": "Leuchtweitenregulierung"},
+    {"address": "56", "name": "Radio"},
+    {"address": "76", "name": "Einparkhilfe"}
+  ],
+  "groups": {
+    "01": {
+      "1": {"title": "Grundwerte", "labels": ["Drehzahl", "Kühlmitteltemperatur", "Lambdaregelung", "Grundeinstellbedingungen"]},
+      "2": {"title": "Last / Einspritzung", "labels": ["Drehzahl", "Motorlast", "Einspritzzeit", "Luftmasse"]},
+      "3": {"title": "Luftmasse / Drosselklappe / Zündung", "labels": ["Drehzahl", "Luftmasse", "Drosselklappenwinkel", "Zündwinkel"]},
+      "4": {"title": "Spannung / Temperaturen", "labels": ["Drehzahl", "Bordspannung", "Kühlmitteltemperatur", "Ansauglufttemperatur"]},
+      "5": {"title": "Last / Geschwindigkeit", "labels": ["Drehzahl", "Motorlast", "Geschwindigkeit", "Lastzustand"]},
+      "15": {"title": "Zündaussetzer Zyl. 1-3", "labels": ["Aussetzer Zyl. 1", "Aussetzer Zyl. 2", "Aussetzer Zyl. 3", "Status Aussetzererkennung"]},
+      "16": {"title": "Zündaussetzer Zyl. 4", "labels": ["Aussetzer Zyl. 4", "-", "-", "Status Aussetzererkennung"]},
+      "32": {"title": "Lambda-Adaption", "labels": ["Adaption Leerlauf (add)", "Adaption Teillast (mul)"]},
+      "33": {"title": "Lambdaregelung / Sonde vor Kat", "labels": ["Lambdaregelung", "Sondenspannung vor Kat"]}
+    },
+    "17": {
+      "1": {"title": "Kombi Grundwerte", "labels": ["Geschwindigkeit", "Drehzahl", "Öldruckschalter", "Uhrzeit"]},
+      "2": {"title": "Tank / Außentemperatur", "labels": ["Geschwindigkeit", "Tankinhalt", "Tankgeber-Widerstand", "Außentemperatur"]},
+      "3": {"title": "Temperaturen / Ölstand", "labels": ["Kühlmitteltemperatur", "Ölstand", "Öltemperatur", "-"]}
+    }
+  },
+  "ranges": {
+    "Drehzahl@Leerlauf": [700, 900],
+    "Luftmasse@Leerlauf": [2.0, 4.5],
+    "Einspritzzeit@Leerlauf": [1.5, 3.5],
+    "Motorlast@Leerlauf": [12, 30]
+  },
+  "weak_points": [
+    "Falschluft durch rissige Unterdruck-/Kurbelgehäuseentlüftungsschläuche, gealterte Ansaugstutzen-Dichtungen → mageres Gemisch im Leerlauf, hohe Adaption (add)",
+    "Zündspulen (Einzelfunkenspulen) und Zündkerzen → Zündaussetzer unter Last",
+    "Drosselklappensteuereinheit verschmutzt → Leerlaufschwankungen, Adaption nötig",
+    "Luftmassenmesser gealtert → falsche Luftmasse, Leistungsmangel",
+    "Kühlmitteltemperaturgeber / Thermostat → Temperaturanzeige spinnt oder Motor wird nicht warm",
+    "Lambdasonden-Alterung → träge Regelung",
+    "Multitronic (01J), falls verbaut: Ruckeln beim Anfahren, Steuergerät/Lamellen",
+    "Kombiinstrument: Pixelfehler im Display"
+  ],
+  "live_presets": [
+    {"name": "Leerlauf/Falschluft", "module": "01", "items": [1, 2, 32]},
+    {"name": "Warmlauf", "module": "01", "items": [1, 4]},
+    {"name": "Zündaussetzer", "module": "01", "items": [15, 16, 3]},
+    {"name": "Fahrt allgemein", "module": "01", "items": [2, 3, 5]}
+  ]
+}

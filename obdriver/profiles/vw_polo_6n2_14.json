@@ -1,0 +1,60 @@
+{
+  "id": "vw_polo_6n2_14",
+  "name": "VW Polo 6N2 1.4",
+  "make": "VW",
+  "model": "Polo 6N2",
+  "year": 2000,
+  "engine": "1.4 Benzin, Motorkennbuchstabe prüfen: AUD (8V, 44 kW, Magneti Marelli 4LV) oder AHW/AXP (16V, 55 kW)",
+  "engine_code": "",
+  "fuel": "Benzin",
+  "vin": "",
+  "mileage": "",
+  "notes": "",
+  "diag": "K-Line über KKL-Kabel, VAG KW1281. Generisches EOBD je nach Motorcode/Baudatum evtl. nicht vorhanden. Wegfahrsperre im Kombiinstrument (Adresse 17/25).",
+  "default_mode": "vag",
+  "modules": [
+    {"address": "01", "name": "Motorelektronik"},
+    {"address": "03", "name": "ABS"},
+    {"address": "08", "name": "Klimaanlage (falls verbaut)"},
+    {"address": "15", "name": "Airbag"},
+    {"address": "17", "name": "Schalttafeleinsatz (Kombiinstrument)"},
+    {"address": "25", "name": "Wegfahrsperre"},
+    {"address": "46", "name": "Komfortsystem (falls verbaut)"},
+    {"address": "56", "name": "Radio"}
+  ],
+  "groups": {
+    "01": {
+      "1": {"title": "Grundwerte (typisch)", "labels": ["Drehzahl", "Kühlmitteltemperatur", "Lambdaregelung", "Grundeinstellbedingungen"]},
+      "2": {"title": "Last / Einspritzung (typisch)", "labels": ["Drehzahl", "Motorlast", "Einspritzzeit", "Saugrohrdruck/Luftmasse"]},
+      "3": {"title": "Drosselklappe / Zündung (typisch)", "labels": ["Drehzahl", "Luftmasse", "Drosselklappenwinkel", "Zündwinkel"]},
+      "4": {"title": "Spannung / Temperaturen (typisch)", "labels": ["Drehzahl", "Bordspannung", "Kühlmitteltemperatur", "Ansauglufttemperatur"]},
+      "5": {"title": "Last / Geschwindigkeit (typisch)", "labels": ["Drehzahl", "Motorlast", "Geschwindigkeit", "Lastzustand"]},
+      "32": {"title": "Lambda-Adaption (typisch)", "labels": ["Adaption Leerlauf (add)", "Adaption Teillast (mul)"]},
+      "33": {"title": "Lambdasonde (typisch)", "labels": ["Lambdaregelung", "Sondenspannung vor Kat"]}
+    },
+    "17": {
+      "1": {"title": "Kombi Grundwerte", "labels": ["Geschwindigkeit", "Drehzahl", "Öldruckschalter", "Uhrzeit"]},
+      "2": {"title": "Tank / Außentemperatur", "labels": ["Geschwindigkeit", "Tankinhalt", "Tankgeber-Widerstand", "Außentemperatur"]},
+      "3": {"title": "Temperaturen / Ölstand", "labels": ["Kühlmitteltemperatur", "Ölstand", "Öltemperatur", "-"]}
+    }
+  },
+  "ranges": {
+    "Drehzahl@Leerlauf": [740, 900],
+    "Einspritzzeit@Leerlauf": [1.5, 4.0],
+    "Motorlast@Leerlauf": [12, 35]
+  },
+  "weak_points": [
+    "Drosselklappensteuereinheit verschmutzt/verschlissen → Leerlaufschwankungen, Ausgehen; nach Reinigung Grundeinstellung nötig",
+    "Kühlmitteltemperaturgeber (Doppelgeber für Anzeige+Motor) → falsche Anzeige, Kaltstartprobleme, Mehrverbrauch",
+    "Zündspule/Zündkabel/Kerzen → Zündaussetzer, Ruckeln",
+    "Lambdasonde gealtert → Mehrverbrauch, P0134/P0133",
+    "Kombiinstrument: kalte Lötstellen → Ausfall von Tankanzeige/Drehzahlmesser, Wegfahrsperre im Kombi",
+    "16V-Motoren (AHW/AXP): Zahnriemen/Nockenwellenrad, Ölverbrauch",
+    "Masseverbindungen und Steckverbinder (Alter!)"
+  ],
+  "live_presets": [
+    {"name": "Leerlauf", "module": "01", "items": [1, 2, 4]},
+    {"name": "Lambda", "module": "01", "items": [1, 33, 32]},
+    {"name": "Kombi/Tankgeber", "module": "17", "items": [1, 2, 3]}
+  ]
+}

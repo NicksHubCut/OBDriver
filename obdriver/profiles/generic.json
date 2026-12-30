@@ -1,0 +1,24 @@
+{
+  "id": "generic",
+  "name": "Generisches Fahrzeug (OBD-II)",
+  "make": "",
+  "model": "",
+  "year": "",
+  "engine": "",
+  "engine_code": "",
+  "fuel": "",
+  "vin": "",
+  "mileage": "",
+  "notes": "",
+  "diag": "Nur generisches OBD-II/EOBD (Motor/Abgas). Mit KKL-Kabel: K-Line-Autos; mit ELM327: auch CAN (ab ca. 2008).",
+  "default_mode": "obd2",
+  "modules": [],
+  "groups": {},
+  "ranges": {},
+  "weak_points": [],
+  "live_presets": [
+    {"name": "Motor Grundwerte", "module": "obd", "items": [12, 5, 4, 16]},
+    {"name": "Gemisch", "module": "obd", "items": [6, 7, 20, 12]},
+    {"name": "Fahrt", "module": "obd", "items": [12, 13, 17, 4]}
+  ]
+}
